@@ -1,0 +1,15 @@
+name = "toy-translation-worker"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# 本地演示无需密钥，Worker 会自动降级为演示模式（内置示例数据 + 内存计数）。
+# 完整部署时取消注释并填入实际值：
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "toy-translation-db"
+# database_id = "<YOUR_D1_DATABASE_ID>"
+#
+# [vars]
+# GITHUB_REPO = "<OWNER>/<REPO>"
+#
+# 密钥通过 wrangler secret put 设置：GITHUB_TOKEN、TURNSTILE_SECRET
