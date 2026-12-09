@@ -8,11 +8,10 @@ const ZH_CN_URLS = [
   'https://raw.githubusercontent.com/QingGo/minecraft-bilin/main/_export/zh_cn.json',
   'https://cdn.jsdelivr.net/gh/QingGo/minecraft-bilin@main/_export/zh_cn.json'
 ];
-// 社区译名：优先线上仓库，失败回退页面同目录 / 本地静态文件
+// 社区译名：优先线上仓库，失败回退本地静态文件
 const COMMUNITY_URLS = [
   'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/translations.json',
   'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/translations.json',
-  './data/translations.json', // GitHub Pages 构建产物中的同目录文件
   '/data/translations.json' // 本地静态服务器托管仓库根时回退
 ];
 const WORKER_BASE = 'http://localhost:8787'; // 仅用于下载计数 + 提交

@@ -15,12 +15,11 @@
 ## 目录结构
 
 ```
-├── .github/                    # Actions 自动聚合 + Pages 部署
+├── .github/                    # Actions 自动聚合
 │   ├── workflows/process-approved-issues.yml
-│   ├── workflows/deploy-pages.yml
 │   └── scripts/update-translations.mjs
 ├── data/translations.json      # 社区译名（官方数据直读 minecraft-bilin）
-├── public/                     # 前端静态文件
+├── docs/                       # 前端静态文件（GitHub Pages 发布目录）
 │   ├── index.html
 │   ├── app.js
 │   ├── style.css
@@ -35,7 +34,7 @@
 
 1. 安装 wrangler：`npm i -g wrangler`
 2. 启动 Worker（下载计数 + 提交）：`cd worker && wrangler dev`
-3. 用静态服务器托管仓库根（数据直读本地文件）：`npx serve .`，浏览器打开 `http://localhost:3000/public/index.html`
+3. 用静态服务器托管仓库根（数据直读本地文件）：`npx serve .`，浏览器打开 `http://localhost:3000/docs/index.html`
 
 ## 数据源与存储
 
@@ -57,7 +56,7 @@ cd worker
 wrangler dev
 ```
 
-浏览器打开 `public/index.html`，可测试：选择译名（同一原文单选）、每行输入新译名（待提交）、顶部「提交译名」创建 Issue、打包下载并计数。
+浏览器打开 `docs/index.html`，可测试：选择译名（同一原文单选）、每行输入新译名（待提交）、顶部「提交译名」创建 Issue、打包下载并计数。
 
 ### 2. Actions 聚合脚本（重复译名清洗）
 
@@ -83,12 +82,10 @@ node .github/scripts/update-translations.mjs
 
 前端页面与社区译名文件均托管在本仓库 `cchbgyhddsh/MineGloss`：
 
-- 页面：`public/`（`index.html`、`app.js`、`style.css`、`logo.png`）
+- 页面：`docs/`（`index.html`、`app.js`、`style.css`、`logo.png`）
 - 社区译名：`data/translations.json`
 
-`.github/workflows/deploy-pages.yml` 会在推送到 `main` 时自动把 `public/` 与 `data/translations.json` 一起发布到 GitHub Pages。
-
-启用方式：仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**，之后推送 `main` 即可。站点地址为 `https://cchbgyhddsh.github.io/MineGloss/`。
+启用方式：仓库 **Settings → Pages → Build and deployment → Source** 选择 **Deploy from a branch**，Branch 选 `main`，目录选 `/docs`。站点地址为 `https://cchbgyhddsh.github.io/MineGloss/`。
 
 ### 审核闭环
 
