@@ -92,4 +92,4 @@ node .github/scripts/update-translations.mjs
 
 ### 审核闭环
 
-提交审核闭环（Issue → 人工 approved → Actions 聚合并清洗重复译名 → 合并进文件）见《完整实施方案规格书.md》。
+提交审核闭环：Issue → 人工 approved → Actions 按小时聚合并清洗重复译名 → 生成 PR 合并进 `data/translations.json`。
