@@ -260,45 +260,28 @@ async function refreshData() {
   } catch {}
 }
 
-function buildCommunityItem(entryId, c) {
-  const item = document.createElement('div');
-  item.className = 'community-item';
-  if (selectedSet.has(itemKey(entryId, c.translation))) item.classList.add('selected');
-  item.dataset.entryId = entryId;
-  item.dataset.translation = c.translation;
-
-  const mark = document.createElement('span');
-  mark.className = 'check';
-  mark.textContent = '✓';
-  item.appendChild(mark);
-
-  const text = document.createElement('span');
-  text.className = 'text';
-  text.innerHTML = highlight(c.translation);
-  item.appendChild(text);
-
+// 社区译名项 HTML：批量渲染时用字符串拼接，比逐个 createElement 快得多
+function communityItemHtml(entryId, c) {
+  const selected = selectedSet.has(itemKey(entryId, c.translation)) ? ' selected' : '';
+  let tagHtml = '';
   if (c.state === 'pending' || c.state === 'review') {
-    const tag = document.createElement('span');
-    tag.className = 'tag ' + (c.state === 'pending' ? 'tag-pending' : 'tag-review');
-    tag.textContent = c.state === 'pending' ? '待提交' : '待审核';
-    item.appendChild(tag);
-
-    if (c.state === 'pending') {
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'del-btn';
-      del.textContent = '×';
-      del.title = '删除';
-      item.appendChild(del);
-    }
+    const pending = c.state === 'pending';
+    tagHtml = `<span class="tag ${pending ? 'tag-pending' : 'tag-review'}">${pending ? '待提交' : '待审核'}</span>`;
+    if (pending) tagHtml += '<button type="button" class="del-btn" title="删除">×</button>';
   }
+  return `<div class="community-item${selected}"`
+    + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
+    + '<span class="check">✓</span>'
+    + `<span class="text">${highlight(c.translation)}</span>`
+    + tagHtml
+    + `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`
+    + '</div>';
+}
 
-  const count = document.createElement('span');
-  count.className = 'dl-count';
-  count.textContent = `已下载 ${c.downloads || 0} 次`;
-  item.appendChild(count);
-
-  return item;
+function buildCommunityItem(entryId, c) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = communityItemHtml(entryId, c);
+  return wrap.firstElementChild;
 }
 
 function buildEntry(e) {
@@ -306,40 +289,20 @@ function buildEntry(e) {
   li.className = 'entry';
   li.dataset.entryId = e.id;
 
-  const left = document.createElement('div');
-  left.className = 'entry-left';
-  left.innerHTML = `
-    <div class="key">${highlight(e.id)}</div>
-    <div class="source">${highlight(e.source)}</div>
-    <div class="official">${highlight(e.official)}</div>
-  `;
-
-  const right = document.createElement('div');
-  right.className = 'entry-right';
-
-  const choices = document.createElement('div');
-  choices.className = 'choices';
   const community = (e.community || []).slice().sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
-  for (const c of community) choices.appendChild(buildCommunityItem(e.id, c));
-
-  const submitRow = document.createElement('div');
-  submitRow.className = 'submit-row';
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.className = 'new-translation';
-  input.maxLength = 2048;
-  input.placeholder = '输入新译名';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'submit-own';
-  btn.textContent = '确定';
-  submitRow.appendChild(input);
-  submitRow.appendChild(btn);
-
-  right.appendChild(choices);
-  right.appendChild(submitRow);
-  li.appendChild(left);
-  li.appendChild(right);
+  li.innerHTML = `
+    <div class="entry-left">
+      <div class="key">${highlight(e.id)}</div>
+      <div class="source">${highlight(e.source)}</div>
+      <div class="official">${highlight(e.official)}</div>
+    </div>
+    <div class="entry-right">
+      <div class="choices">${community.map(c => communityItemHtml(e.id, c)).join('')}</div>
+      <div class="submit-row">
+        <input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名">
+        <button type="button" class="submit-own">确定</button>
+      </div>
+    </div>`;
   return li;
 }
 
@@ -396,7 +359,7 @@ function renderUntil(idx) {
   return new Promise(resolve => {
     const step = () => {
       if (visibleCount > idx || visibleCount >= filteredEntries.length) { resolve(); return; }
-      renderMore(20);
+      renderMore(200);
       requestAnimationFrame(step);
     };
     step();
@@ -471,36 +434,41 @@ function setReview(entryId, translation) {
   if (sub) sub.state = 'review';
 }
 
-// 滚动到指定条目：近距离平滑滚动，远距离瞬时跳转并在随后两帧校准落点。
-// 不关闭 content-visibility，避免对整张列表强制布局造成移动端卡顿
+// 窄屏：立即把横向滑动面板切回条目列表（不播放动画，避免等待）
+function showEntriesPanel() {
+  if (!NARROW_LAYOUT.matches) return;
+  const section = document.getElementById('entries-section');
+  const mainEl = document.querySelector('main');
+  if (!mainEl) return;
+  mainEl.scrollLeft = mainEl.scrollLeft
+    + section.getBoundingClientRect().left - mainEl.getBoundingClientRect().left;
+}
+
+// 滚动到指定条目：瞬时定位后连续数帧校准，消解懒渲染条目高度变化带来的偏移
 function scrollToEntry(target) {
   const section = document.getElementById('entries-section');
-  const rect = target.getBoundingClientRect();
+  const settle = (applyOffset) => {
+    let frames = 0;
+    const correct = () => {
+      const delta = applyOffset();
+      if (++frames < 8 && Math.abs(delta) > 1) requestAnimationFrame(correct);
+    };
+    requestAnimationFrame(correct);
+  };
 
   if (NARROW_LAYOUT.matches) {
-    // 窄屏：先把横向滑动面板切回条目列表，再在列表容器内垂直居中
-    const mainEl = document.querySelector('main');
-    if (mainEl) {
-      const left = mainEl.scrollLeft
-        + section.getBoundingClientRect().left - mainEl.getBoundingClientRect().left;
-      mainEl.scrollTo({ left, behavior: 'smooth' });
-    }
+    // 窄屏：在列表容器内垂直居中
+    const desired = () => Math.max(0, (section.clientHeight - target.getBoundingClientRect().height) / 2);
+    const rect = target.getBoundingClientRect();
     const sectionRect = section.getBoundingClientRect();
-    const offset = Math.max(0, (section.clientHeight - rect.height) / 2);
-    const top = Math.max(0, section.scrollTop + rect.top - sectionRect.top - offset);
-    if (Math.abs(top - section.scrollTop) > section.clientHeight * 1.5) {
-      // 远距离：直接跳转，随后两帧按真实布局微调（懒渲染条目高度会变化）
-      section.scrollTop = top;
-      const correct = () => {
-        const r = target.getBoundingClientRect();
-        const sRect = section.getBoundingClientRect();
-        const desired = Math.max(0, (section.clientHeight - r.height) / 2);
-        section.scrollTop += r.top - sRect.top - desired;
-      };
-      requestAnimationFrame(() => { correct(); requestAnimationFrame(correct); });
-    } else {
-      section.scrollTo({ top, behavior: 'smooth' });
-    }
+    section.scrollTop += rect.top - sectionRect.top - desired();
+    settle(() => {
+      const r = target.getBoundingClientRect();
+      const sRect = section.getBoundingClientRect();
+      const delta = r.top - sRect.top - desired();
+      if (Math.abs(delta) > 1) section.scrollTop += delta;
+      return delta;
+    });
   } else {
     // 桌面：在顶栏与固定页脚之间的可视区域居中
     const header = document.getElementById('top-bar');
@@ -508,15 +476,13 @@ function scrollToEntry(target) {
     const headerH = header ? header.getBoundingClientRect().height : 0;
     const footerH = footer ? footer.getBoundingClientRect().height : 0;
     const visibleH = window.innerHeight - headerH - footerH;
-    const desiredTop = headerH + Math.max(0, (visibleH - rect.height) / 2);
-    const top = Math.max(0, window.scrollY + rect.top - desiredTop);
-    if (Math.abs(top - window.scrollY) > window.innerHeight * 1.5) {
-      window.scrollTo({ top });
-      const correct = () => window.scrollBy(0, target.getBoundingClientRect().top - desiredTop);
-      requestAnimationFrame(() => { correct(); requestAnimationFrame(correct); });
-    } else {
-      window.scrollTo({ top, behavior: 'smooth' });
-    }
+    const desired = () => headerH + Math.max(0, (visibleH - target.getBoundingClientRect().height) / 2);
+    window.scrollBy(0, target.getBoundingClientRect().top - desired());
+    settle(() => {
+      const delta = target.getBoundingClientRect().top - desired();
+      if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+      return delta;
+    });
   }
 
   target.classList.add('flash');
@@ -524,22 +490,22 @@ function scrollToEntry(target) {
 }
 
 document.addEventListener('click', (e) => {
-  // 点击「已选改动」项：滚动到对应条目
+  // 点击「已选改动」项：切换到条目列表并定位
   const changeItem = e.target.closest('.change-item');
   if (changeItem) {
     const entryId = changeItem.dataset.entryId;
+    showEntriesPanel();
+    const jump = () => {
+      const el = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
+      if (el) scrollToEntry(el);
+    };
     const target = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
     if (target) {
-      scrollToEntry(target);
+      jump();
     } else {
       // 目标条目可能因分页尚未渲染：分帧补渲染，避免阻塞主线程
       const idx = filteredEntries.findIndex(en => en.id === entryId);
-      if (idx >= 0) {
-        renderUntil(idx).then(() => {
-          const el = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
-          if (el) scrollToEntry(el);
-        });
-      }
+      if (idx >= 0) renderUntil(idx).then(jump);
     }
     return;
   }
