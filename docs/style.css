@@ -144,13 +144,38 @@ body::before {
     0 1px 0 rgba(47, 74, 47, 0.55);
 }
 
-.top-actions {
+.top-actions { display: block; }
+
+.top-actions-inner {
   display: flex;
   align-items: center;
   gap: 0.6rem;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
+/* 收起/展开顶部工具栏（仅窄屏显示） */
+.topbar-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: #4e834e;
+  background: #fbf8f1;
+  border: 2px solid #c9bfa9;
+  border-radius: var(--radius-sm);
+  box-shadow:
+    inset -2px -2px 0 rgba(120, 100, 70, 0.12),
+    inset 2px 2px 0 rgba(255, 255, 255, 0.6);
+}
+.topbar-toggle svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s ease;
+}
+#top-bar.collapsed .topbar-toggle svg { transform: rotate(180deg); }
 
 .selected-info {
   color: var(--text-dim);
@@ -213,10 +238,11 @@ button {
 }
 
 /* ---------- 工具栏 ---------- */
-.toolbar {
+.toolbar { margin-top: 0.7rem; }
+
+.toolbar-inner {
   display: flex;
   gap: 0.55rem;
-  margin-top: 0.7rem;
   flex-wrap: wrap;
 }
 
@@ -587,7 +613,7 @@ mark {
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  margin: 0.85rem 0 0;
+  margin: 0 0 0.85rem;
   padding: 0.6rem 1rem;
   color: #8a4a1f;
   background: rgba(217, 154, 69, 0.16);
@@ -792,10 +818,198 @@ mark {
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 640px) {
-  .entry { flex-direction: column; gap: 0.6rem; }
-  .top-bar-row { align-items: flex-start; flex-wrap: wrap; }
-  .top-actions { gap: 0.45rem; }
-  #download-btn, #submit-all-btn { padding: 0.45rem 0.8rem; }
-  main { flex-direction: column; }
-  #changes-panel { flex: none; width: 100%; position: static; height: auto; overflow-y: visible; }
+  /* 页面本身不滚动，取消为滚动条预留的槽位，避免右侧空白 */
+  html {
+    overflow-y: hidden;
+    scrollbar-gutter: auto;
+  }
+
+  /* 窄屏固定视口高度，由列表区与已选改动各自内部滚动 */
+  body {
+    height: 100vh;
+    height: 100dvh;
+    /* 去掉两侧留白，让左右滑动区域铺满屏幕；间距转移到内容上 */
+    padding: 0 0 var(--site-footer-h);
+    overflow: hidden;
+  }
+
+  #top-bar {
+    position: static;
+    /* 窄屏压缩顶栏高度与字号，整体更协调 */
+    margin: 0;
+    padding: 0.5rem 1.25rem 0.45rem;
+  }
+  .brand { gap: 0.4rem; }
+  .brand-logo { width: 30px; height: 30px; }
+  .brand-name { font-size: 1.12rem; letter-spacing: 0.5px; }
+  .brand-sub { margin-top: 0.08rem; font-size: 0.82rem; letter-spacing: 2px; }
+  .selected-info { font-size: 0.78rem; }
+
+  /* 顶部改为 4 行：标题、提交/下载、搜索框、两个选择框 */
+  .top-bar-row {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    transition: row-gap 0.28s ease;
+  }
+  .topbar-toggle {
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+    margin-left: auto;
+  }
+  .topbar-toggle svg { width: 14px; height: 14px; }
+
+  .top-actions {
+    flex: 0 0 100%;
+    order: 3;
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition: grid-template-rows 0.28s ease, opacity 0.22s ease;
+  }
+  .top-actions-inner {
+    gap: 0.4rem;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .toolbar {
+    display: grid;
+    grid-template-rows: 1fr;
+    margin-top: 0.45rem;
+    opacity: 1;
+    transition: grid-template-rows 0.28s ease, opacity 0.22s ease, margin-top 0.28s ease;
+  }
+  .toolbar-inner {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .toolbar input,
+  .toolbar select {
+    padding: 0.32rem 0.5rem;
+    font-size: 0.8rem;
+  }
+  .toolbar input {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+  .toolbar select { min-width: 0; }
+
+  /* 折叠动画：顶栏下面三行与页脚一起平滑收起 */
+  #top-bar.collapsed .top-actions,
+  #top-bar.collapsed .toolbar {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #top-bar.collapsed .toolbar { margin-top: 0; }
+  #top-bar.collapsed .top-bar-row { row-gap: 0; }
+
+  #site-footer {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 0.28s ease, padding 0.28s ease, border-color 0.28s ease;
+  }
+  .footer-body {
+    overflow: hidden;
+    min-height: 0;
+  }
+  #site-footer.collapsed {
+    grid-template-rows: 0fr;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-top-color: transparent;
+  }
+
+  /* 列表区与已选改动变为左右滑动切换，强制吸附到位 */
+  main {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
+    gap: 0;
+    /* 去掉上下留白，让滑动区域紧贴顶栏与页脚，内容尽量多显示 */
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  main::-webkit-scrollbar { display: none; }
+
+  #entries-section,
+  #changes-panel {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    /* 滑动面板本身铺满、不加外边距，间距全部放到面板内部 */
+    overflow: hidden;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+
+  #entries-section {
+    /* 滑动面板铺满，左右间距转移到内容上；下边距与已选改动框保持一致 */
+    padding: 1rem 1.25rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    scrollbar-gutter: auto;
+  }
+
+  #changes-panel {
+    position: static;
+    padding: 1rem 1.25rem;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    scrollbar-gutter: auto;
+  }
+
+  /* 已选改动的上下边距由内层盒子承担，滑动面板保持满幅 */
+  .changes-inner {
+    height: 100%;
+    padding: 0.85rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    scrollbar-gutter: auto;
+    background: var(--panel);
+    border: 2px solid #d9d1c0;
+    border-radius: var(--radius);
+    box-shadow:
+      inset -2px -2px 0 rgba(120, 100, 70, 0.08),
+      inset 2px 2px 0 rgba(255, 255, 255, 0.7);
+  }
+
+  /* 隐藏滑动区域（列表与已选改动）的滚动条 */
+  #entries-section::-webkit-scrollbar,
+  .changes-inner::-webkit-scrollbar { display: none; }
+
+  /* 窄屏下左右两栏撑满卡片，避免内容按自身宽度收缩 */
+  .entry {
+    flex-direction: column;
+    gap: 0.6rem;
+    align-items: stretch;
+  }
+  .entry-left,
+  .entry-right { width: 100%; }
+
+  /* 译名输入框占满剩余宽度，确定按钮与其保持同一行；译名选项铺满 */
+  .submit-row input,
+  .choices,
+  .community-item { width: 100%; }
+
+  #download-btn, #submit-all-btn { padding: 0.32rem 0.62rem; font-size: 0.78rem; }
 }

@@ -61,8 +61,7 @@ function main() {
     }
 
     list.push({
-      translation: parsed.suggested_translation,
-      by: parsed.submitted_by
+      translation: parsed.suggested_translation
     });
     data.community[parsed.entry_id] = list;
     changed = true;

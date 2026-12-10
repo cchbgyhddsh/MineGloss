@@ -526,16 +526,28 @@ document.addEventListener('click', (e) => {
 
 // 跟随滚动自动加载（滚动接近底部时加载下一批）
 let scrollTicking = false;
-window.addEventListener('scroll', () => {
+const NARROW_LAYOUT = window.matchMedia('(max-width: 640px)');
+
+function nearListBottom() {
+  if (NARROW_LAYOUT.matches) {
+    // 窄屏：列表区是独立滚动容器
+    const section = document.getElementById('entries-section');
+    return section.scrollTop + section.clientHeight >= section.scrollHeight - 800;
+  }
+  return window.innerHeight + window.scrollY >= document.body.scrollHeight - 800;
+}
+
+function handleListScroll() {
   if (scrollTicking) return;
   scrollTicking = true;
   requestAnimationFrame(() => {
     scrollTicking = false;
-    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 800) {
-      if (visibleCount < filteredEntries.length) renderMore();
-    }
+    if (visibleCount < filteredEntries.length && nearListBottom()) renderMore();
   });
-});
+}
+
+window.addEventListener('scroll', handleListScroll, { passive: true });
+document.getElementById('entries-section').addEventListener('scroll', handleListScroll, { passive: true });
 // 输入框按 Enter 相当于点击确定
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
@@ -732,6 +744,19 @@ function syncFooterHeight() {
 }
 syncFooterHeight();
 new ResizeObserver(syncFooterHeight).observe(document.getElementById('site-footer'));
+
+// 窄屏折叠顶部工具栏：仅隐藏下面三行，标题行保留；页脚同步折叠
+const topBar = document.getElementById('top-bar');
+const siteFooter = document.getElementById('site-footer');
+const topBarToggle = document.getElementById('topbar-toggle');
+if (topBarToggle) {
+  topBarToggle.addEventListener('click', () => {
+    const collapsed = topBar.classList.toggle('collapsed');
+    if (siteFooter) siteFooter.classList.toggle('collapsed', collapsed);
+    topBarToggle.setAttribute('aria-expanded', String(!collapsed));
+    topBarToggle.setAttribute('aria-label', collapsed ? '展开工具栏' : '收起工具栏');
+  });
+}
 
 // 加载失败提示的「重试」按钮
 const loadRetryBtn = document.getElementById('load-retry');

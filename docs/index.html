@@ -19,34 +19,42 @@
           <span class="brand-sub">麦译拾遗</span>
         </span>
       </h1>
+      <button type="button" id="topbar-toggle" class="topbar-toggle" aria-expanded="true" aria-label="收起工具栏">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
       <div class="top-actions">
-        <span class="selected-info">已选 <span id="selected-count">0</span> 条</span>
-        <button type="button" id="submit-all-btn" title="将待提交译名交给 Worker 创建 Issue 待审核">提交译名</button>
-        <button type="button" id="download-btn">下载所选译名</button>
+        <div class="top-actions-inner">
+          <span class="selected-info">已选 <span id="selected-count">0</span> 条</span>
+          <button type="button" id="submit-all-btn" title="将待提交译名交给 Worker 创建 Issue 待审核">提交译名</button>
+          <button type="button" id="download-btn">下载所选译名</button>
+        </div>
       </div>
     </div>
     <div class="toolbar">
-      <input id="search-input" type="text" placeholder="搜索：键 / 英文原文 / 官方译名 / 社区译名">
-      <select id="sort-select">
-        <option value="default">默认排序</option>
-        <option value="community-count">按社区译名数量</option>
-        <option value="total-downloads">按总下载量</option>
-      </select>
-      <select id="filter-select">
-        <option value="all">全部</option>
-        <option value="pending">有待提交</option>
-        <option value="review">有待审核</option>
-      </select>
+      <div class="toolbar-inner">
+        <input id="search-input" type="text" placeholder="搜索：键 / 英文原文 / 官方译名 / 社区译名">
+        <select id="sort-select">
+          <option value="default">默认排序</option>
+          <option value="community-count">按社区译名数量</option>
+          <option value="total-downloads">按总下载量</option>
+        </select>
+        <select id="filter-select">
+          <option value="all">全部</option>
+          <option value="pending">有待提交</option>
+          <option value="review">有待审核</option>
+        </select>
+      </div>
     </div>
   </header>
 
-  <div id="load-error" class="load-error" hidden>
-    <span class="load-error-text">数据加载失败，请检查网络后重试</span>
-    <button type="button" id="load-retry">重试</button>
-  </div>
-
   <main>
     <section id="entries-section">
+      <div id="load-error" class="load-error" hidden>
+        <span class="load-error-text">数据加载失败，请检查网络后重试</span>
+        <button type="button" id="load-retry">重试</button>
+      </div>
       <div id="loading-indicator" class="loading-indicator" hidden>
         <span class="spinner"></span>
         <span>正在加载译名词条…</span>
@@ -54,17 +62,21 @@
       <ul id="entries-list"></ul>
     </section>
     <aside id="changes-panel">
-      <h2>已选改动</h2>
-      <ul id="changes-list"></ul>
+      <div class="changes-inner">
+        <h2>已选改动</h2>
+        <ul id="changes-list"></ul>
+      </div>
     </aside>
   </main>
 
   <footer id="site-footer">
-    <div class="footer-row footer-notice">本站与 "Microsoft" 及 "Mojang Studios" 无任何从属关系&nbsp; |&nbsp; 译名原作者保留其全部权利</div>
-    <div class="footer-row footer-links">
-      <span class="footer-links-label">友链</span>
-      <a href="https://mcst.teahouse.team/" target="_blank" rel="noopener noreferrer">Minecraft 标准译名 - Verdigloss</a>
-      <a href="https://github.com/QingGo/minecraft-bilin" target="_blank" rel="noopener noreferrer">Minecraft 双语资源包</a>
+    <div class="footer-body">
+      <div class="footer-row footer-notice">本站与 "Microsoft" 及 "Mojang Studios" 无任何从属关系&nbsp; |&nbsp; 译名原作者保留其全部权利</div>
+      <div class="footer-row footer-links">
+        <span class="footer-links-label">友链</span>
+        <a href="https://mcst.teahouse.team/" target="_blank" rel="noopener noreferrer">Minecraft 标准译名 - Verdigloss</a>
+        <a href="https://github.com/QingGo/minecraft-bilin" target="_blank" rel="noopener noreferrer">Minecraft 双语资源包</a>
+      </div>
     </div>
   </footer>
 

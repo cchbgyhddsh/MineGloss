@@ -3,11 +3,11 @@
   "updated_at": "2026-12-05T00:00:00.000Z",
   "community": {
     "item.minecraft.diamond": [
-      { "translation": "钻石", "by": "user-a" }
+      { "translation": "钻石" }
     ],
     "block.minecraft.stone": [
-      { "translation": "石头", "by": "user-b" },
-      { "translation": "岩石", "by": "user-c" }
+      { "translation": "石头" },
+      { "translation": "岩石" }
     ]
   }
 }
