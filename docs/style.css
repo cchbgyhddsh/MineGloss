@@ -388,9 +388,6 @@ main {
 }
 .entry:hover { background: #f8f4ea; }
 
-/* 跳转定位期间临时关闭内容可见性优化，保证条目高度为真实值 */
-#entries-list.cv-off .entry { content-visibility: visible; }
-
 .entry-left { flex: 1 1 38%; min-width: 0; }
 .entry-right { flex: 1 1 62%; min-width: 0; }
 

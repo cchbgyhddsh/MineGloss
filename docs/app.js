@@ -384,11 +384,23 @@ function applyFilters() {
   window.scrollTo(scrollX, scrollY);
 }
 
-function renderMore() {
+function renderMore(size = PAGE_SIZE) {
   const list = document.getElementById('entries-list');
-  const next = filteredEntries.slice(visibleCount, visibleCount + PAGE_SIZE);
+  const next = filteredEntries.slice(visibleCount, visibleCount + size);
   for (const e of next) list.appendChild(buildEntry(e));
   visibleCount += next.length;
+}
+
+// 分帧补渲染到目标条目，避免一次性插入大量 DOM 造成移动端长任务卡顿
+function renderUntil(idx) {
+  return new Promise(resolve => {
+    const step = () => {
+      if (visibleCount > idx || visibleCount >= filteredEntries.length) { resolve(); return; }
+      renderMore(20);
+      requestAnimationFrame(step);
+    };
+    step();
+  });
 }
 
 function updateSelectedCount() {
@@ -459,26 +471,36 @@ function setReview(entryId, translation) {
   if (sub) sub.state = 'review';
 }
 
-let cvRestoreTimer = null;
-
-// 滚动到指定条目：临时关闭 content-visibility 避免高度估算导致落点偏移，
-// 手动计算位置以补偿吸顶顶栏 / 固定页脚，停止滚动后再恢复渲染优化
+// 滚动到指定条目：近距离平滑滚动，远距离瞬时跳转并在随后两帧校准落点。
+// 不关闭 content-visibility，避免对整张列表强制布局造成移动端卡顿
 function scrollToEntry(target) {
-  const list = document.getElementById('entries-list');
-  list.classList.add('cv-off');
-  void list.offsetHeight; // 强制同步布局，获取真实高度
-
-  if (cvRestoreTimer) clearTimeout(cvRestoreTimer);
-  cvRestoreTimer = setTimeout(() => list.classList.remove('cv-off'), 900);
-
+  const section = document.getElementById('entries-section');
   const rect = target.getBoundingClientRect();
+
   if (NARROW_LAYOUT.matches) {
-    // 窄屏：列表区是独立滚动容器，直接在其内部居中
-    const section = document.getElementById('entries-section');
+    // 窄屏：先把横向滑动面板切回条目列表，再在列表容器内垂直居中
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      const left = mainEl.scrollLeft
+        + section.getBoundingClientRect().left - mainEl.getBoundingClientRect().left;
+      mainEl.scrollTo({ left, behavior: 'smooth' });
+    }
     const sectionRect = section.getBoundingClientRect();
-    const top = section.scrollTop + rect.top - sectionRect.top
-      - Math.max(0, (section.clientHeight - rect.height) / 2);
-    section.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    const offset = Math.max(0, (section.clientHeight - rect.height) / 2);
+    const top = Math.max(0, section.scrollTop + rect.top - sectionRect.top - offset);
+    if (Math.abs(top - section.scrollTop) > section.clientHeight * 1.5) {
+      // 远距离：直接跳转，随后两帧按真实布局微调（懒渲染条目高度会变化）
+      section.scrollTop = top;
+      const correct = () => {
+        const r = target.getBoundingClientRect();
+        const sRect = section.getBoundingClientRect();
+        const desired = Math.max(0, (section.clientHeight - r.height) / 2);
+        section.scrollTop += r.top - sRect.top - desired;
+      };
+      requestAnimationFrame(() => { correct(); requestAnimationFrame(correct); });
+    } else {
+      section.scrollTo({ top, behavior: 'smooth' });
+    }
   } else {
     // 桌面：在顶栏与固定页脚之间的可视区域居中
     const header = document.getElementById('top-bar');
@@ -486,9 +508,15 @@ function scrollToEntry(target) {
     const headerH = header ? header.getBoundingClientRect().height : 0;
     const footerH = footer ? footer.getBoundingClientRect().height : 0;
     const visibleH = window.innerHeight - headerH - footerH;
-    const top = window.scrollY + rect.top - headerH
-      - Math.max(0, (visibleH - rect.height) / 2);
-    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    const desiredTop = headerH + Math.max(0, (visibleH - rect.height) / 2);
+    const top = Math.max(0, window.scrollY + rect.top - desiredTop);
+    if (Math.abs(top - window.scrollY) > window.innerHeight * 1.5) {
+      window.scrollTo({ top });
+      const correct = () => window.scrollBy(0, target.getBoundingClientRect().top - desiredTop);
+      requestAnimationFrame(() => { correct(); requestAnimationFrame(correct); });
+    } else {
+      window.scrollTo({ top, behavior: 'smooth' });
+    }
   }
 
   target.classList.add('flash');
@@ -500,16 +528,19 @@ document.addEventListener('click', (e) => {
   const changeItem = e.target.closest('.change-item');
   if (changeItem) {
     const entryId = changeItem.dataset.entryId;
-    let target = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
-    if (!target) {
-      // 目标条目可能因分页尚未渲染：按需继续渲染直到出现
+    const target = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
+    if (target) {
+      scrollToEntry(target);
+    } else {
+      // 目标条目可能因分页尚未渲染：分帧补渲染，避免阻塞主线程
       const idx = filteredEntries.findIndex(en => en.id === entryId);
       if (idx >= 0) {
-        while (visibleCount <= idx && visibleCount < filteredEntries.length) renderMore();
-        target = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
+        renderUntil(idx).then(() => {
+          const el = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
+          if (el) scrollToEntry(el);
+        });
       }
     }
-    if (target) scrollToEntry(target);
     return;
   }
 
