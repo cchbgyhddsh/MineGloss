@@ -3,10 +3,10 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 # 下载计数持久化。首次部署前先执行 schema.sql 建表：
-#   wrangler d1 execute toy-translation-db --remote --file=./schema.sql
+#   wrangler d1 execute minegloss-worker --remote --file=./schema.sql
 [[d1_databases]]
 binding = "DB"
-database_name = "toy-translation-db"
+database_name = "minegloss-worker"
 database_id = "b3b8ef9b-5683-4954-9711-170486cfcaca"
 
 # 提交译名时用于创建 GitHub Issue 的仓库（OWNER/REPO）
