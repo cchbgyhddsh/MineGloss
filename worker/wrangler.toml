@@ -1,15 +1,17 @@
-name = "toy-translation-worker"
+name = "minegloss-worker"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# 本地演示无需密钥，Worker 会自动降级为演示模式（内置示例数据 + 内存计数）。
-# 完整部署时取消注释并填入实际值：
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "toy-translation-db"
-# database_id = "<YOUR_D1_DATABASE_ID>"
-#
-# [vars]
-# GITHUB_REPO = "<OWNER>/<REPO>"
-#
+# 下载计数持久化。首次部署前先执行 schema.sql 建表：
+#   wrangler d1 execute toy-translation-db --remote --file=./schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "toy-translation-db"
+database_id = "b3b8ef9b-5683-4954-9711-170486cfcaca"
+
+# 提交译名时用于创建 GitHub Issue 的仓库（OWNER/REPO）
+[vars]
+GITHUB_REPO = "cchbgyhddsh/MineGloss"
+
 # 密钥通过 wrangler secret put 设置：GITHUB_TOKEN、TURNSTILE_SECRET
+# 未设置 GITHUB_TOKEN 时 /api/submit-translations 走演示模式（不真实建 Issue）
