@@ -27,7 +27,7 @@
       <div class="top-actions">
         <div class="top-actions-inner">
           <span class="selected-info">已选 <span id="selected-count">0</span> 条</span>
-          <button type="button" id="submit-all-btn" title="将待提交译名交给 Worker 创建 Issue 待审核">提交译名</button>
+          <button type="button" id="submit-all-btn">提交译名</button>
           <button type="button" id="download-btn">下载所选译名</button>
         </div>
       </div>
@@ -95,6 +95,18 @@
       <div class="modal-actions">
         <button type="button" id="download-cancel" class="modal-cancel">取消</button>
         <button type="button" id="download-confirm" class="modal-confirm">下载</button>
+      </div>
+    </div>
+  </div>
+  <div id="submit-modal" class="modal-overlay" hidden>
+    <div class="modal submit-modal" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
+      <h3 id="submit-modal-title">确认提交译名</h3>
+      <p class="submit-warning">提交后将无法删除，请务必先确认以下待提交内容：</p>
+      <ul id="submit-modal-list" class="submit-preview-list"></ul>
+      <p id="submit-modal-empty" class="submit-preview-empty" hidden>没有待提交的译名</p>
+      <div class="modal-actions">
+        <button type="button" id="submit-cancel" class="modal-cancel">取消</button>
+        <button type="button" id="submit-confirm" class="modal-confirm">确认提交</button>
       </div>
     </div>
   </div>

@@ -827,6 +827,46 @@ mark {
 .modal-cancel:hover,
 .modal-confirm:hover { filter: brightness(1.03); }
 
+/* ---------- 提交确认弹窗 ---------- */
+.submit-modal { max-width: 520px; }
+
+.submit-warning {
+  margin: 0 0 0.7rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #a84f4f;
+}
+
+.submit-preview-list {
+  list-style: none;
+  margin: 0 0 0.7rem;
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 46vh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  background: #fbf8f1;
+  border: 1px solid #d5cdbb;
+  border-radius: var(--radius-sm);
+}
+
+.submit-preview-item {
+  cursor: default;
+}
+.submit-preview-item:hover {
+  background: var(--panel-2);
+  border-color: #d5cdbb;
+}
+
+.submit-preview-empty {
+  margin: 0 0 0.7rem;
+  font-size: 0.82rem;
+  color: var(--text-faint);
+}
+.submit-preview-empty[hidden] { display: none; }
+
 /* ---------- 滚动条 ---------- */
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-track { background: #efe9dc; }

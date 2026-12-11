@@ -467,6 +467,43 @@ function maybeRestoreAbove() {
   }
 }
 
+// 拖动滚动条远距离滑动时，视口顶部可能直接落入上方占位区（该区域没有真实 DOM），
+// 会看到大片空白；此处按占位区内的相对位置立即重建附近的真实条目
+function ensureVisibleContent() {
+  const spacer = topSpacer();
+  if (!spacer || renderedStart === 0 || spacerHeight <= 1) return;
+  const section = document.getElementById('entries-section');
+  const viewTop = NARROW_LAYOUT.matches
+    ? section.getBoundingClientRect().top + 1
+    : (document.getElementById('top-bar')?.getBoundingClientRect().bottom || 0) + 1;
+  const rect = spacer.getBoundingClientRect();
+  if (rect.top >= viewTop || rect.bottom <= viewTop) return; // 视口顶部不在占位区内
+
+  const offset = Math.min(spacerHeight, Math.max(0, viewTop - rect.top));
+  const start = Math.max(0, Math.min(renderedStart - 1, Math.floor((offset / spacerHeight) * renderedStart)));
+  // 占位条按被保留条目的比例收缩且略小于当前偏移，保证视口落在真实条目上而非占位条内
+  const newSpacerHeight = Math.max(0, Math.min(
+    Math.round(spacerHeight * (start / renderedStart)),
+    Math.round(offset) - 2
+  ));
+
+  const list = document.getElementById('entries-list');
+  list.innerHTML = '';
+  const end = Math.min(filteredEntries.length, start + 150);
+  const frag = document.createDocumentFragment();
+  for (let i = start; i < end; i++) frag.appendChild(buildEntry(filteredEntries[i]));
+  renderedStart = start;
+  visibleCount = end;
+  spacerHeight = start > 0 ? newSpacerHeight : 0;
+  if (spacerHeight > 0) {
+    const sp = document.createElement('li');
+    sp.className = 'entries-spacer';
+    sp.style.height = spacerHeight + 'px';
+    list.appendChild(sp);
+  }
+  list.appendChild(frag);
+}
+
 function updateSelectedCount() {
   document.getElementById('selected-count').textContent = selectedSet.size;
   renderChangesPanel();
@@ -656,6 +693,8 @@ document.addEventListener('click', (e) => {
   // 点击「已选改动」项：切换到条目列表并定位
   const changeItem = e.target.closest('.change-item');
   if (changeItem) {
+    // 提交确认弹窗中的列表仅作展示，不参与定位跳转，也不闪红
+    if (changeItem.closest('#submit-modal')) return;
     const entryId = changeItem.dataset.entryId;
     const jump = () => {
       const el = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
@@ -753,7 +792,10 @@ function handleListScroll() {
   scrollTicking = true;
   requestAnimationFrame(() => {
     scrollTicking = false;
-    if (!jumpInProgress) maybeRestoreAbove();
+    if (!jumpInProgress) {
+      ensureVisibleContent();
+      maybeRestoreAbove();
+    }
     updateViewAnchor();
     if (visibleCount < filteredEntries.length && nearListBottom()) renderMore();
   });
@@ -828,6 +870,55 @@ document.getElementById('search-input').addEventListener('input', applyFilters);
 document.getElementById('sort-select').addEventListener('change', applyFilters);
 document.getElementById('filter-select').addEventListener('change', applyFilters);
 
+// 提交确认弹窗：展示当前待提交内容（列表不可点击跳转），确认返回 true
+function promptSubmitConfirm(pending) {
+  const overlay = document.getElementById('submit-modal');
+  const list = document.getElementById('submit-modal-list');
+  const empty = document.getElementById('submit-modal-empty');
+  const confirmBtn = document.getElementById('submit-confirm');
+  const cancelBtn = document.getElementById('submit-cancel');
+
+  list.innerHTML = '';
+  // 按条目聚合：同一英文原文只展示一次，多条待提交译名合并到同一行
+  const groups = new Map();
+  for (const p of pending) {
+    if (!groups.has(p.id)) groups.set(p.id, []);
+    groups.get(p.id).push(p.translation);
+  }
+  for (const [entryId, translations] of groups) {
+    const entry = findEntry(entryId);
+    if (!entry) continue;
+    const li = document.createElement('li');
+    li.className = 'change-item submit-preview-item';
+    li.innerHTML = `
+      <div class="change-source">${escapeHtml(entry.source)}</div>
+      <div class="change-arrow">${escapeHtml(entry.official)} → ${translations.map(t => `<strong>${escapeHtml(t)}</strong>`).join(' / ')}</div>
+    `;
+    list.appendChild(li);
+  }
+  empty.hidden = pending.length > 0;
+  overlay.hidden = false;
+  cancelBtn.focus();
+
+  return new Promise(resolve => {
+    function cleanup() {
+      overlay.hidden = true;
+      confirmBtn.removeEventListener('click', onConfirm);
+      cancelBtn.removeEventListener('click', onCancel);
+      overlay.removeEventListener('click', onOverlay);
+      document.removeEventListener('keydown', onKey);
+    }
+    function onConfirm() { cleanup(); resolve(true); }
+    function onCancel() { cleanup(); resolve(false); }
+    function onOverlay(e) { if (e.target === overlay) onCancel(); }
+    function onKey(e) { if (e.key === 'Escape') onCancel(); }
+    confirmBtn.addEventListener('click', onConfirm);
+    cancelBtn.addEventListener('click', onCancel);
+    overlay.addEventListener('click', onOverlay);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
 // 提交所有待提交译名给 Worker（合并创建 Issue）
 document.getElementById('submit-all-btn').addEventListener('click', async () => {
   const pending = [];
@@ -839,6 +930,9 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
     }
   }
   if (!pending.length) { alert('没有待提交的译名'); return; }
+
+  const confirmed = await promptSubmitConfirm(pending);
+  if (!confirmed) return;
 
   const btn = document.getElementById('submit-all-btn');
   btn.disabled = true;
@@ -865,7 +959,7 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
     for (const p of pending) setReview(p.id, p.translation);
     saveLocalSubmissions(localSubmissions);
     applyFilters();
-    alert(`提交成功：${data.total ?? pending.length} 条译名已提交，共创建 ${data.issue_count ?? 1} 个待审核 Issue`);
+    alert(`提交成功：${data.total ?? pending.length} 条译名已提交`);
   } catch (err) {
     if (err.name === 'AbortError') {
       alert(`提交超时：${WORKER_BASE} 在 ${FETCH_TIMEOUT / 1000} 秒内未响应`);
