@@ -54,6 +54,13 @@ async function incrementDownload(env, entryId, translation) {
   return next;
 }
 
+// Issue 标题用唯一令牌，前端据此验证 Issue 是否真实创建
+function issueToken() {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return "mg-" + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -121,30 +128,24 @@ export default {
 
         const results = [];
         for (const s of submissions) {
-          const entryId = s?.entry_id;
+          const entryId = s?.id ?? s?.entry_id;
           const translation = s?.translation;
           if (typeof entryId !== "string" || !/^[a-zA-Z0-9._-]{1,128}$/.test(entryId)) continue;
           if (typeof translation !== "string" || translation.length < 1 || translation.length > 2048) continue;
-          const source = typeof s?.source === "string" ? s.source : entryId;
-          const official = typeof s?.official === "string" ? s.official : "";
 
+          const token = issueToken();
+          // Issue 正文只保留两个字段，标题为唯一令牌
           const payload = {
-            type: "translation_suggestion",
-            entry_id: entryId,
-            source,
-            official,
-            suggested_translation: translation,
-            submitted_by: "anonymous",
-            note: ""
+            id: entryId,
+            translation
           };
 
           // 演示模式：无 GITHUB_TOKEN 时不真实创建 Issue
           if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) {
-            results.push({ entry_id: entryId, translation, issue_number: 1000 + results.length });
+            results.push({ id: entryId, translation, token, issue_number: 1000 + results.length });
             continue;
           }
 
-          const title = `[译名建议] ${entryId} · ${source}`;
           const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/issues`, {
             method: "POST",
             headers: {
@@ -153,11 +154,11 @@ export default {
               "User-Agent": "toy-translation-worker",
               "Content-Type": "application/json"
             },
-            body: JSON.stringify({ title, body: JSON.stringify(payload), labels: ["pending-review"] })
+            body: JSON.stringify({ title: token, body: JSON.stringify(payload), labels: ["pending-review"] })
           });
           if (res.status === 201) {
             const created = await res.json();
-            results.push({ entry_id: entryId, translation, issue_number: created.number });
+            results.push({ id: entryId, translation, token, issue_number: created.number });
           }
         }
 

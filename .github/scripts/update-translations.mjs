@@ -12,11 +12,12 @@ function fail(msg) {
 function parseIssueBody(body) {
   try {
     const obj = JSON.parse(body);
-    if (obj.type !== 'translation_suggestion') return null;
-    if (typeof obj.entry_id !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(obj.entry_id)) return null;
-    if (typeof obj.suggested_translation !== 'string' || obj.suggested_translation.length < 1 || obj.suggested_translation.length > 2048) return null;
-    if (typeof obj.submitted_by !== 'string' || obj.submitted_by.length < 1 || obj.submitted_by.length > 64) return null;
-    return obj;
+    // 新格式：id / translation；兼容旧 Issue 的 entry_id / suggested_translation
+    const id = obj.id ?? obj.entry_id;
+    const translation = obj.translation ?? obj.suggested_translation;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(id)) return null;
+    if (typeof translation !== 'string' || translation.length < 1 || translation.length > 2048) return null;
+    return { id, translation };
   } catch {
     return null;
   }
@@ -51,19 +52,19 @@ function main() {
       continue;
     }
 
-    const list = data.community[parsed.entry_id] || [];
+    const list = data.community[parsed.id] || [];
 
     // 清洗：同一翻译键下已存在相同译名文本则跳过
-    const existing = list.find(c => c.translation === parsed.suggested_translation);
+    const existing = list.find(c => c.translation === parsed.translation);
     if (existing) {
-      console.warn(`Skip issue #${issue.number}: duplicate translation "${parsed.suggested_translation}"`);
+      console.warn(`Skip issue #${issue.number}: duplicate translation "${parsed.translation}"`);
       continue;
     }
 
     list.push({
-      translation: parsed.suggested_translation
+      translation: parsed.translation
     });
-    data.community[parsed.entry_id] = list;
+    data.community[parsed.id] = list;
     changed = true;
   }
 
