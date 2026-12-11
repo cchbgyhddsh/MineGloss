@@ -53,4 +53,10 @@
 
 ### 审核闭环
 
-提交审核闭环：Issue → 人工 approved → Actions 按小时聚合并清洗重复译名 → 生成 PR 合并进 `data/translations.json`。
+提交审核闭环：Issue → 人工打标签 → Actions 按小时处理。
+
+- `Adopt`：聚合并清洗重复译名后生成 PR 合并进 `data/translations.json`，合并时自动关闭 Issue
+- `Refuse`：直接关闭 Issue，不修改数据
+- 两个标签都没有：不做任何处理
+
+同时带 `Adopt` 与 `Refuse` 时按 `Adopt` 处理。

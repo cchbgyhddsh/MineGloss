@@ -14,7 +14,6 @@ const COMMUNITY_URLS = [
   'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/translations.json'
 ];
 const WORKER_BASE = 'https://minegloss-worker.1483644841.workers.dev'; // 仅用于下载计数 + 提交
-const GITHUB_REPO = 'cchbgyhddsh/MineGloss'; // 用于校验 Issue 是否真实创建
 const FETCH_TIMEOUT = 12000; // 单次请求超时（毫秒）
 const CACHE_PREFIX = 'minegloss_cache:'; // localStorage 缓存前缀，弱网时兜底
 const COOKIE_NAME = 'local_submissions';
@@ -829,36 +828,7 @@ document.getElementById('search-input').addEventListener('input', applyFilters);
 document.getElementById('sort-select').addEventListener('change', applyFilters);
 document.getElementById('filter-select').addEventListener('change', applyFilters);
 
-// 提交所有待提交译名给 Worker（创建 Issue）
-// 校验 Issue 是否真实创建：拉取仓库中待审核 Issue，用唯一标题令牌匹配
-// 返回 found（命中的令牌集合）与 apiOk（接口是否请求成功）
-async function verifyIssues(results) {
-  const tokens = new Set(results.map(r => r.token).filter(Boolean));
-  const found = new Set();
-  let apiOk = true;
-  if (!tokens.size) return { found, apiOk };
-  for (let page = 1; page <= 5; page++) {
-    let issues;
-    try {
-      const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/issues?state=open&labels=pending-review&per_page=100&page=${page}`, {
-        headers: { Accept: 'application/vnd.github+json' }
-      });
-      if (!res.ok) { apiOk = false; break; }
-      issues = await res.json();
-    } catch {
-      apiOk = false;
-      break;
-    }
-    if (!Array.isArray(issues) || !issues.length) break;
-    for (const it of issues) {
-      if (it.pull_request) continue; // 列表接口会混入 PR
-      if (tokens.has(it.title)) found.add(it.title);
-    }
-    if (issues.length < 100 || found.size === tokens.size) break;
-  }
-  return { found, apiOk };
-}
-
+// 提交所有待提交译名给 Worker（合并创建 Issue）
 document.getElementById('submit-all-btn').addEventListener('click', async () => {
   const pending = [];
   for (const e of allEntries) {
@@ -891,36 +861,11 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
       alert(`提交失败：${data.error || res.status}`);
       return;
     }
-    const results = Array.isArray(data.results) ? data.results : [];
-    if (!results.length) {
-      alert('提交失败：Worker 未返回任何结果');
-      return;
-    }
 
-    // 只有仓库中确实存在对应 Issue（标题为唯一令牌）时，才把「待提交」改为「待审核」
-    const { found, apiOk } = await verifyIssues(results);
-    let confirmed = 0;
-    for (const r of results) {
-      const id = r.id ?? r.entry_id;
-      if (r.token && found.has(r.token)) {
-        setReview(id, r.translation);
-        confirmed++;
-      }
-    }
-    if (confirmed) {
-      saveLocalSubmissions(localSubmissions);
-      applyFilters();
-    }
-    const failed = results.length - confirmed;
-    if (!failed) {
-      alert(`提交成功：${confirmed} 条译名已创建待审核 Issue`);
-    } else if (!confirmed) {
-      alert(apiOk
-        ? '提交已发送，但未在仓库中找到对应 Issue（请确认 Worker 已配置 GITHUB_TOKEN 并已重新部署）'
-        : '提交已发送，但校验 Issue 失败（GitHub API 请求异常），请稍后重试');
-    } else {
-      alert(`部分成功：${confirmed} 条已创建待审核 Issue，${failed} 条未在仓库中找到`);
-    }
+    for (const p of pending) setReview(p.id, p.translation);
+    saveLocalSubmissions(localSubmissions);
+    applyFilters();
+    alert(`提交成功：${data.total ?? pending.length} 条译名已提交，共创建 ${data.issue_count ?? 1} 个待审核 Issue`);
   } catch (err) {
     if (err.name === 'AbortError') {
       alert(`提交超时：${WORKER_BASE} 在 ${FETCH_TIMEOUT / 1000} 秒内未响应`);

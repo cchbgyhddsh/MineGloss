@@ -1,4 +1,4 @@
-name: Process Approved Translation Issues
+name: Process Labeled Translation Issues
 
 on:
   schedule:
@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Fetch approved issues
+      - name: Fetch labeled issues
         id: fetch
         uses: actions/github-script@v7
         with:
@@ -35,28 +35,33 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               state: 'open',
-              labels: 'approved',
               per_page: 100
             });
-            const payload = issues.map(i => ({
-              number: i.number,
-              title: i.title,
-              body: i.body
-            }));
-            core.setOutput('issues_json', JSON.stringify(payload));
-            core.setOutput('empty', payload.length === 0 ? 'true' : 'false');
+            const hasLabel = (issue, name) => (issue.labels || []).some(l => {
+              const label = typeof l === 'string' ? l : l.name;
+              return label === name;
+            });
+            const list = issues.filter(i => !i.pull_request);
+            // Adopt 优先：同时带两个标签时按采纳处理
+            const adopt = list.filter(i => hasLabel(i, 'Adopt'));
+            const refuse = list.filter(i => hasLabel(i, 'Refuse') && !hasLabel(i, 'Adopt'));
+            const pack = items => items.map(i => ({ number: i.number, title: i.title, body: i.body }));
+            core.setOutput('adopt_json', JSON.stringify(pack(adopt)));
+            core.setOutput('adopt_empty', adopt.length === 0 ? 'true' : 'false');
+            core.setOutput('refuse_numbers', refuse.map(i => i.number).join(' '));
+            core.setOutput('refuse_empty', refuse.length === 0 ? 'true' : 'false');
 
       - name: Update translations.json
-        if: steps.fetch.outputs.empty == 'false'
+        if: steps.fetch.outputs.adopt_empty == 'false'
         env:
-          ISSUES_JSON: ${{ steps.fetch.outputs.issues_json }}
+          ISSUES_JSON: ${{ steps.fetch.outputs.adopt_json }}
         run: node .github/scripts/update-translations.mjs
 
       - name: Create PR
-        if: steps.fetch.outputs.empty == 'false'
+        if: steps.fetch.outputs.adopt_empty == 'false'
         env:
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
-          ISSUES_JSON: ${{ steps.fetch.outputs.issues_json }}
+          ISSUES_JSON: ${{ steps.fetch.outputs.adopt_json }}
         run: |
           if git diff --quiet data/translations.json; then
             echo "No changes, skip PR"
@@ -67,8 +72,18 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git add data/translations.json
-          git commit -m "chore: update translations from approved issues"
+          git commit -m "chore: update translations from adopted issues"
           git push origin "$BRANCH"
           ISSUE_REFS=$(echo "$ISSUES_JSON" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const a=JSON.parse(d);console.log(a.map(x=>'Closes #'+x.number).join('\n'))})")
           PR_URL=$(gh pr create --base main --head "$BRANCH" --title "自动更新译名数据" --body "$ISSUE_REFS")
           gh pr merge "$PR_URL" --auto --squash
+
+      - name: Close refused issues
+        if: steps.fetch.outputs.refuse_empty == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
+          REFUSE_NUMBERS: ${{ steps.fetch.outputs.refuse_numbers }}
+        run: |
+          for n in $REFUSE_NUMBERS; do
+            gh issue close "$n" --reason "not planned"
+          done

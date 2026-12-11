@@ -54,11 +54,33 @@ async function incrementDownload(env, entryId, translation) {
   return next;
 }
 
-// Issue 标题用唯一令牌，前端据此验证 Issue 是否真实创建
-function issueToken() {
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
-  return "mg-" + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+const ISSUE_BODY_LIMIT = 60000; // GitHub Issue 正文上限 65536，留出余量
+const ISSUE_TITLE_LIMIT = 200; // 标题上限 256，留出余量
+
+// 按正文体积切分提交项：每组序列化后不超过正文上限
+function chunkByBodyLimit(pairs) {
+  const chunks = [];
+  let current = [];
+  let size = 2; // "[]"
+  for (const pair of pairs) {
+    const len = JSON.stringify(pair).length + (current.length ? 1 : 0); // 逗号分隔
+    if (current.length && size + len > ISSUE_BODY_LIMIT) {
+      chunks.push(current);
+      current = [];
+      size = 2;
+    }
+    current.push(pair);
+    size += len;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+// 标题：【N个】首个 id 首个译名（超长译名截断）
+function buildTitle(count, entryId, translation) {
+  const head = `【${count}个】${entryId} `;
+  const room = ISSUE_TITLE_LIMIT - head.length;
+  return head + (translation.length > room ? translation.slice(0, Math.max(0, room - 1)) + "…" : translation);
 }
 
 export default {
@@ -113,7 +135,7 @@ export default {
         return json({ results }, 200, CORS_HEADERS);
       }
 
-      // POST /api/submit-translations：批量提交 → 创建 Issue
+      // POST /api/submit-translations：批量提交 → 合并为 Issue（超限时拆分）
       if (method === "POST" && path === "/api/submit-translations") {
         let body;
         try {
@@ -126,26 +148,26 @@ export default {
           return json({ error: "invalid_submissions" }, 400, CORS_HEADERS);
         }
 
-        const results = [];
+        // 校验并压缩为 [id, translation] 对，跳过非法项
+        const pairs = [];
         for (const s of submissions) {
           const entryId = s?.id ?? s?.entry_id;
           const translation = s?.translation;
           if (typeof entryId !== "string" || !/^[a-zA-Z0-9._-]{1,128}$/.test(entryId)) continue;
           if (typeof translation !== "string" || translation.length < 1 || translation.length > 2048) continue;
+          pairs.push([entryId, translation]);
+        }
+        if (!pairs.length) return json({ error: "invalid_submissions" }, 400, CORS_HEADERS);
 
-          const token = issueToken();
-          // Issue 正文只保留两个字段，标题为唯一令牌
-          const payload = {
-            id: entryId,
-            translation
-          };
+        // 演示模式：无 GITHUB_TOKEN 时不真实创建 Issue
+        if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) {
+          return json({ demo: true, total: pairs.length, issue_count: 1 }, 200, CORS_HEADERS);
+        }
 
-          // 演示模式：无 GITHUB_TOKEN 时不真实创建 Issue
-          if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) {
-            results.push({ id: entryId, translation, token, issue_number: 1000 + results.length });
-            continue;
-          }
-
+        const issues = [];
+        for (const chunk of chunkByBodyLimit(pairs)) {
+          const [firstId, firstTranslation] = chunk[0];
+          const title = buildTitle(chunk.length, firstId, firstTranslation);
           const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/issues`, {
             method: "POST",
             headers: {
@@ -154,15 +176,15 @@ export default {
               "User-Agent": "toy-translation-worker",
               "Content-Type": "application/json"
             },
-            body: JSON.stringify({ title: token, body: JSON.stringify(payload), labels: ["pending-review"] })
+            body: JSON.stringify({ title, body: JSON.stringify(chunk), labels: ["pending-review"] })
           });
           if (res.status === 201) {
             const created = await res.json();
-            results.push({ id: entryId, translation, token, issue_number: created.number });
+            issues.push({ number: created.number, count: chunk.length });
           }
         }
 
-        return json({ results }, 200, CORS_HEADERS);
+        return json({ total: pairs.length, issue_count: issues.length, issues }, 200, CORS_HEADERS);
       }
 
       return json({ error: "not_found" }, 404, CORS_HEADERS);

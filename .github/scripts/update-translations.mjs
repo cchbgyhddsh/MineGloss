@@ -9,15 +9,20 @@ function fail(msg) {
   process.exit(1);
 }
 
+// 解析 Issue 正文：新格式为 [[id, translation], ...]；兼容旧 Issue 的单对象格式
 function parseIssueBody(body) {
   try {
     const obj = JSON.parse(body);
-    // 新格式：id / translation；兼容旧 Issue 的 entry_id / suggested_translation
-    const id = obj.id ?? obj.entry_id;
-    const translation = obj.translation ?? obj.suggested_translation;
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(id)) return null;
-    if (typeof translation !== 'string' || translation.length < 1 || translation.length > 2048) return null;
-    return { id, translation };
+    const items = Array.isArray(obj) ? obj : [obj];
+    const out = [];
+    for (const it of items) {
+      const id = Array.isArray(it) ? it[0] : it?.id ?? it?.entry_id;
+      const translation = Array.isArray(it) ? it[1] : it?.translation ?? it?.suggested_translation;
+      if (typeof id !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(id)) continue;
+      if (typeof translation !== 'string' || translation.length < 1 || translation.length > 2048) continue;
+      out.push({ id, translation });
+    }
+    return out.length ? out : null;
   } catch {
     return null;
   }
@@ -52,20 +57,22 @@ function main() {
       continue;
     }
 
-    const list = data.community[parsed.id] || [];
+    for (const item of parsed) {
+      const list = data.community[item.id] || [];
 
-    // 清洗：同一翻译键下已存在相同译名文本则跳过
-    const existing = list.find(c => c.translation === parsed.translation);
-    if (existing) {
-      console.warn(`Skip issue #${issue.number}: duplicate translation "${parsed.translation}"`);
-      continue;
+      // 清洗：同一翻译键下已存在相同译名文本则跳过
+      const existing = list.find(c => c.translation === item.translation);
+      if (existing) {
+        console.warn(`Skip issue #${issue.number}: duplicate translation "${item.translation}"`);
+        continue;
+      }
+
+      list.push({
+        translation: item.translation
+      });
+      data.community[item.id] = list;
+      changed = true;
     }
-
-    list.push({
-      translation: parsed.translation
-    });
-    data.community[parsed.id] = list;
-    changed = true;
   }
 
   if (!changed) {
