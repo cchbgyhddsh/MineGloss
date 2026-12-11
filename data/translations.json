@@ -1,12 +1,144 @@
 {
-  "version": 1,
-  "updated_at": "2026-12-05T00:00:00.000Z",
+  "version": 2,
+  "updated_at": "2026-12-11T16:00:42.711Z",
   "community": {
     "item.minecraft.diamond": [
-      { "translation": "金刚石" }
+      {
+        "translation": "金刚石"
+      }
     ],
     "block.minecraft.stone": [
-      { "translation": "岩石" }
+      {
+        "translation": "岩石"
+      }
+    ],
+    "advancements.adventure.avoid_vibration.title": [
+      {
+        "translation": "满级潜行"
+      }
+    ],
+    "advancements.adventure.crafters_crafting_crafters.title": [
+      {
+        "translation": "相煎“合”太急"
+      }
+    ],
+    "advancements.adventure.fall_from_world_height.title": [
+      {
+        "translation": "洞穴与山崖"
+      }
+    ],
+    "advancements.adventure.heart_transplanter.title": [
+      {
+        "translation": "木人识心"
+      }
+    ],
+    "advancements.adventure.honey_block_slide.title": [
+      {
+        "translation": "浆持不下"
+      }
+    ],
+    "advancements.adventure.kill_mob_near_sculk_catalyst.title": [
+      {
+        "translation": "潜滋暗长"
+      }
+    ],
+    "advancements.adventure.minecraft_trials_edition.title": [
+      {
+        "translation": "我的世炼"
+      }
+    ],
+    "advancements.adventure.salvage_sherd.title": [
+      {
+        "translation": "叩古问今"
+      }
+    ],
+    "advancements.adventure.spyglass_at_dragon.title": [
+      {
+        "translation": "一架飞机？"
+      }
+    ],
+    "advancements.adventure.spyglass_at_ghast.title": [
+      {
+        "translation": "一只气球？"
+      }
+    ],
+    "advancements.adventure.spyglass_at_parrot.title": [
+      {
+        "translation": "一只鸟？"
+      }
+    ],
+    "advancements.adventure.walk_on_powder_snow_with_leather_boots.title": [
+      {
+        "translation": "身轻如燕"
+      }
+    ],
+    "advancements.end.elytra.title": [
+      {
+        "translation": "天高任我飞"
+      }
+    ],
+    "advancements.husbandry.axolotl_in_a_bucket.title": [
+      {
+        "translation": "萌系猛兽"
+      }
+    ],
+    "advancements.husbandry.feed_snifflet.title": [
+      {
+        "translation": "后起之嗅"
+      },
+      {
+        "translation": "乳嗅未干"
+      }
+    ],
+    "advancements.husbandry.make_a_sign_glow.title": [
+      {
+        "translation": "荧光炫目！"
+      }
+    ],
+    "advancements.husbandry.obtain_sniffer_egg.title": [
+      {
+        "translation": "耐人寻味"
+      }
+    ],
+    "advancements.husbandry.place_dried_ghast_in_water.title": [
+      {
+        "translation": "湿魂落魄！"
+      }
+    ],
+    "advancements.husbandry.silk_touch_nest.title": [
+      {
+        "translation": "原蜂不动"
+      }
+    ],
+    "advancements.husbandry.uh_oh.title": [
+      {
+        "translation": "坏了坏了"
+      }
+    ],
+    "advancements.husbandry.whole_pack.title": [
+      {
+        "translation": "琳狼满目"
+      }
+    ],
+    "advancements.nether.distract_piglin.title": [
+      {
+        "translation": "金色传说！"
+      }
+    ],
+    "advancements.story.deflect_arrow.title": [
+      {
+        "translation": "抱歉，今天不行"
+      }
+    ],
+    "advancements.story.enter_the_nether.title": [
+      {
+        "translation": "我们需要再深入些"
+      }
+    ],
+    "advancements.story.lava_bucket.title": [
+      {
+        "translation": "炙手可热"
+      }
     ]
   }
 }
