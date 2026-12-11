@@ -164,9 +164,9 @@ export default {
         return json({ results }, 200, CORS_HEADERS);
       }
 
-      return json({ error: "not_found" }, 404);
+      return json({ error: "not_found" }, 404, CORS_HEADERS);
     } catch (e) {
-      return json({ error: "internal_error" }, 500);
+      return json({ error: "internal_error", detail: String(e && e.message || e) }, 500, CORS_HEADERS);
     }
   }
 };

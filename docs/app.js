@@ -8,13 +8,12 @@ const ZH_CN_URLS = [
   'https://raw.githubusercontent.com/QingGo/minecraft-bilin/main/_export/zh_cn.json',
   'https://cdn.jsdelivr.net/gh/QingGo/minecraft-bilin@main/_export/zh_cn.json'
 ];
-// 社区译名：优先线上仓库，失败回退本地静态文件
+// 社区译名：优先线上仓库，失败回退 jsDelivr CDN 镜像
 const COMMUNITY_URLS = [
   'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/translations.json',
-  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/translations.json',
-  '/data/translations.json' // 本地静态服务器托管仓库根时回退
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/translations.json'
 ];
-const WORKER_BASE = 'http://localhost:8787'; // 仅用于下载计数 + 提交
+const WORKER_BASE = 'https://minegloss-worker.1483644841.workers.dev'; // 仅用于下载计数 + 提交
 const FETCH_TIMEOUT = 12000; // 单次请求超时（毫秒）
 const CACHE_PREFIX = 'minegloss_cache:'; // localStorage 缓存前缀，弱网时兜底
 const COOKIE_NAME = 'local_submissions';
@@ -26,7 +25,9 @@ let countMap = new Map();     // itemKey -> 下载次数
 let localSubmissions = loadLocalSubmissions();
 const selectedSet = new Set(); // 已选译名 key
 let filteredEntries = [];     // 过滤+排序后的结果
-let visibleCount = 0;         // 已渲染条数
+let visibleCount = 0;         // 已渲染条数（末尾索引，不含）
+let renderedStart = 0;        // 已渲染起始索引，前面的条目用顶部占位条代替
+let spacerHeight = 0;         // 顶部占位条高度（像素），代表 [0, renderedStart) 的高度
 let refreshTimer = null;
 let currentQuery = '';
 
@@ -340,11 +341,21 @@ function applyFilters() {
   }
 
   filteredEntries = entries;
-  visibleCount = 0;
-  document.getElementById('entries-list').innerHTML = '';
+  resetRenderedList();
   renderMore();
   updateSelectedCount();
   window.scrollTo(scrollX, scrollY);
+}
+
+// 清空已渲染列表并重置窗口状态
+function resetRenderedList() {
+  document.getElementById('entries-list').innerHTML = '';
+  visibleCount = 0;
+  renderedStart = 0;
+  spacerHeight = 0;
+  // 列表重建后旧条目已卸载，终止仍在进行的定位流程，避免用失效节点继续校准
+  scrollJumpToken++;
+  jumpInProgress = false;
 }
 
 function renderMore(size = PAGE_SIZE) {
@@ -364,6 +375,96 @@ function renderUntil(idx) {
     };
     step();
   });
+}
+
+function topSpacer() {
+  const first = document.getElementById('entries-list').firstElementChild;
+  return first && first.classList.contains('entries-spacer') ? first : null;
+}
+
+// 定位结束后裁剪上方已渲染条目，用等高占位条代替：
+// 滑动区域 DOM 数量保持恒定，折叠动画等高频布局操作不再随条目数变慢
+function trimAbove(keepFrom) {
+  if (keepFrom <= renderedStart) return;
+  const list = document.getElementById('entries-list');
+  const spacer = topSpacer();
+  const firstNode = spacer ? spacer.nextElementSibling : list.firstElementChild;
+  if (!firstNode) return;
+
+  // 找到要删除的最后一个节点及其后继节点，用两者顶部距离精确测量被移除区域高度（含间距）
+  const removeCount = Math.min(keepFrom - renderedStart, visibleCount - renderedStart);
+  let lastNode = firstNode;
+  for (let i = 1; i < removeCount; i++) {
+    if (!lastNode.nextElementSibling) break;
+    lastNode = lastNode.nextElementSibling;
+  }
+  const nextNode = lastNode.nextElementSibling;
+  if (!nextNode) return; // 没有后续条目，无法测量
+  const span = nextNode.getBoundingClientRect().top - firstNode.getBoundingClientRect().top;
+
+  for (let i = 0, node = firstNode; i < removeCount && node && node !== nextNode; i++) {
+    const next = node.nextElementSibling;
+    node.remove();
+    node = next;
+  }
+  renderedStart += removeCount;
+
+  let sp = spacer;
+  if (sp) {
+    spacerHeight += span;
+  } else {
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    spacerHeight = Math.max(0, span - gap);
+    sp = document.createElement('li');
+    sp.className = 'entries-spacer';
+    list.insertBefore(sp, list.firstElementChild);
+  }
+  sp.style.height = spacerHeight + 'px';
+}
+
+// 向上滚动接近占位条时，分批恢复其上方的真实条目并保持视觉位置不变
+let lastRestoreAt = 0;
+function maybeRestoreAbove() {
+  const spacer = topSpacer();
+  if (!spacer || renderedStart === 0) return;
+  if (performance.now() - lastRestoreAt < 200) return; // 限流，避免自触发滚动连续恢复
+  const section = document.getElementById('entries-section');
+  const spacerBottom = spacer.getBoundingClientRect().bottom;
+  const viewLimit = NARROW_LAYOUT.matches
+    ? section.getBoundingClientRect().top + section.clientHeight + 600
+    : window.innerHeight + 600;
+  if (spacerBottom > viewLimit) return; // 占位条还远，无需恢复
+  lastRestoreAt = performance.now();
+
+  const list = document.getElementById('entries-list');
+  const anchor = spacer.nextElementSibling;
+  if (!anchor) return;
+  const newStart = Math.max(0, renderedStart - 100);
+  const frag = document.createDocumentFragment();
+  for (let i = newStart; i < renderedStart; i++) frag.appendChild(buildEntry(filteredEntries[i]));
+
+  const before = anchor.getBoundingClientRect().top;
+  list.insertBefore(frag, anchor);
+  const shift = anchor.getBoundingClientRect().top - before;
+  if (NARROW_LAYOUT.matches) section.scrollTop += shift;
+  else window.scrollBy(0, shift);
+
+  spacerHeight -= shift;
+  renderedStart = newStart;
+  if (renderedStart === 0 || spacerHeight <= 1) {
+    // 移除占位条会带走一个条目间距，补偿滚动位置避免跳动
+    const first = spacer.nextElementSibling;
+    const beforeTop = first ? first.getBoundingClientRect().top : 0;
+    spacer.remove();
+    if (first) {
+      const delta = first.getBoundingClientRect().top - beforeTop;
+      if (NARROW_LAYOUT.matches) section.scrollTop += delta;
+      else window.scrollBy(0, delta);
+    }
+    spacerHeight = 0;
+  } else {
+    spacer.style.height = spacerHeight + 'px';
+  }
 }
 
 function updateSelectedCount() {
@@ -447,11 +548,14 @@ function showEntriesPanel() {
 // 定位流程进行期间忽略用户手动滚动（滚轮/触摸/按键不打断）；
 // 仅每次新的定位会递增令牌，取消上一轮尚未完成的流程
 let scrollJumpToken = 0;
+// 定位流程进行中：暂停向上恢复占位条，避免其插入条目后的滚动补偿与定位抢滚动位置
+let jumpInProgress = false;
 
 // 滚动到指定条目：恒定速度滑动 100ms → 未到达则立即跳转 → 缓滑动微调并复核。
 // 懒渲染条目（content-visibility）由估算高度变为真实高度会引起偏移，需要多轮校准
-function scrollToEntry(target) {
+function scrollToEntry(target, flash = true) {
   const token = ++scrollJumpToken;
+  jumpInProgress = true;
   const section = document.getElementById('entries-section');
   const narrow = NARROW_LAYOUT.matches;
   const alive = () => token === scrollJumpToken;
@@ -513,19 +617,39 @@ function scrollToEntry(target) {
     requestAnimationFrame(step);
   };
 
+  // 定位流程结束：裁剪上方已渲染条目为占位条，让滑动区域 DOM 数量保持恒定
+  const finish = () => {
+    if (!alive()) return;
+    jumpInProgress = false;
+    const idx = filteredEntries.findIndex(en => en.id === target.dataset.entryId);
+    if (idx > renderedStart + 100) trimAbove(idx - 80);
+  };
+
   // 2）渲染稳定后缓滑动微调，最多两轮
+  // 3）微调结束后连续多帧瞬时校正余差：懒渲染条目落位后真实高度与估算值不同，
+  //    仅靠缓滑动会停在偏差处，需逐帧把余差直接补齐，保证最终落在目标位置
+  const settle = (frames) => {
+    if (!alive()) return;
+    const delta = measure();
+    if (Math.abs(delta) <= 1 || frames >= 10) { finish(); return; }
+    move(delta, false);
+    requestAnimationFrame(() => settle(frames + 1));
+  };
+
   const nudge = (round) => {
     if (!alive()) return;
     const delta = measure();
-    if (Math.abs(delta) <= 1 || round >= 2) return;
+    if (Math.abs(delta) <= 1 || round >= 2) { settle(0); return; }
     move(delta, true);
     setTimeout(() => nudge(round + 1), 450);
   };
 
   slowScroll(() => setTimeout(() => nudge(0), 150));
 
-  target.classList.add('flash');
-  setTimeout(() => target.classList.remove('flash'), 1200);
+  if (flash) {
+    target.classList.add('flash');
+    setTimeout(() => target.classList.remove('flash'), 1200);
+  }
 }
 
 document.addEventListener('click', (e) => {
@@ -546,6 +670,8 @@ document.addEventListener('click', (e) => {
       // 目标条目可能因分页尚未渲染：分帧补渲染，避免阻塞主线程
       const idx = filteredEntries.findIndex(en => en.id === entryId);
       if (idx >= 0) {
+        // 目标在已裁剪的占位区内，无法增量补渲染，需从列表头部重建
+        if (idx < renderedStart) resetRenderedList();
         renderUntil(idx).then(jump);
       } else {
         // 条目被搜索/筛选排除在滚动区外，无法定位：闪红提示
@@ -627,7 +753,62 @@ function handleListScroll() {
   scrollTicking = true;
   requestAnimationFrame(() => {
     scrollTicking = false;
+    if (!jumpInProgress) maybeRestoreAbove();
+    updateViewAnchor();
     if (visibleCount < filteredEntries.length && nearListBottom()) renderMore();
+  });
+}
+
+// 记录当前视野顶部条目：宽窄屏切换时以它为锚点重建列表，保证切换前后位置一致
+let lastAnchorId = null;
+
+function updateViewAnchor() {
+  const children = document.getElementById('entries-list').children;
+  if (!children.length) return;
+  const viewTop = NARROW_LAYOUT.matches
+    ? document.getElementById('entries-section').getBoundingClientRect().top
+    : (document.getElementById('top-bar')?.getBoundingClientRect().bottom || 0);
+  // 二分查找第一个底边越过视野顶部的条目（首个节点可能是上方占位条）
+  let lo = 0;
+  let hi = children.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const node = children[mid];
+    if (node.classList.contains('entries-spacer')) { lo = mid + 1; continue; }
+    if (node.getBoundingClientRect().bottom > viewTop) { found = mid; hi = mid - 1; }
+    else { lo = mid + 1; }
+  }
+  if (found < 0) return;
+  const id = children[found].dataset.entryId;
+  if (id) lastAnchorId = id;
+}
+
+// 宽窄屏切换：滚动容器、条目宽度（进而高度）和上方占位条高度都按旧布局算的，
+// 直接沿用旧状态会位置错乱，需要按锚点条目重建列表并重新定位
+let layoutModeTimer = 0;
+NARROW_LAYOUT.addEventListener('change', () => {
+  clearTimeout(layoutModeTimer);
+  layoutModeTimer = setTimeout(restoreAfterLayoutModeChange, 0);
+});
+
+function restoreAfterLayoutModeChange() {
+  scrollJumpToken++; // 终止仍在进行的定位流程
+  jumpInProgress = false;
+  const anchorId = lastAnchorId;
+  resetRenderedList();
+  const mainEl = document.querySelector('main');
+  if (mainEl) mainEl.scrollLeft = 0; // 回到条目列表面板，避免残留横向偏移
+  document.getElementById('entries-section').scrollTop = 0;
+  window.scrollTo(0, 0);
+  renderMore();
+  const idx = anchorId ? filteredEntries.findIndex(en => en.id === anchorId) : -1;
+  if (idx <= 0) return; // 锚点在首屏内，重建后已在视野中
+  renderUntil(idx).then(() => {
+    const el = document.querySelector(`.entry[data-entry-id="${anchorId}"]`);
+    if (!el) return;
+    showEntriesPanel();
+    scrollToEntry(el, false);
   });
 }
 
@@ -662,12 +843,20 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
   const btn = document.getElementById('submit-all-btn');
   btn.disabled = true;
   try {
-    const res = await fetch(`${WORKER_BASE}/api/submit-translations`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ submissions: pending })
-    });
-    const data = await res.json();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
+    let res;
+    try {
+      res = await fetch(`${WORKER_BASE}/api/submit-translations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ submissions: pending }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       for (const p of pending) setReview(p.entry_id, p.translation);
       saveLocalSubmissions(localSubmissions);
@@ -676,7 +865,13 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
       alert(`提交失败：${data.error || res.status}`);
     }
   } catch (err) {
-    alert(`网络错误：${err.message}`);
+    if (err.name === 'AbortError') {
+      alert(`提交超时：${WORKER_BASE} 在 ${FETCH_TIMEOUT / 1000} 秒内未响应`);
+    } else if (err instanceof TypeError) {
+      alert(`无法连接 Worker（${WORKER_BASE}），请检查网络后重试`);
+    } else {
+      alert(`网络错误：${err.message}`);
+    }
   }
   btn.disabled = false;
 });
