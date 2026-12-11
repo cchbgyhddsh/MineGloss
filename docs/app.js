@@ -18,18 +18,26 @@ const FETCH_TIMEOUT = 12000; // 单次请求超时（毫秒）
 const CACHE_PREFIX = 'minegloss_cache:'; // localStorage 缓存前缀，弱网时兜底
 const COOKIE_NAME = 'local_submissions';
 const REFRESH_INTERVAL = 5 * 60 * 1000; // 5 分钟
-const PAGE_SIZE = 50; // 每批渲染条目数
+const WINDOW_SIZE = 30; // 滚动区域最多同时挂载的条目数，超出范围直接卸载
+const OVERSCAN_ABOVE = 5; // 窗口顶部额外保留的条目数，减少向上滚动时的重建频率
 
 let allEntries = [];          // 全部条目数据
 let countMap = new Map();     // itemKey -> 下载次数
 let localSubmissions = loadLocalSubmissions();
 const selectedSet = new Set(); // 已选译名 key
 let filteredEntries = [];     // 过滤+排序后的结果
-let visibleCount = 0;         // 已渲染条数（末尾索引，不含）
-let renderedStart = 0;        // 已渲染起始索引，前面的条目用顶部占位条代替
-let spacerHeight = 0;         // 顶部占位条高度（像素），代表 [0, renderedStart) 的高度
 let refreshTimer = null;
 let currentQuery = '';
+const inputDrafts = new Map(); // entryId -> 输入框未提交的内容，重渲染后恢复
+
+// ---------- 虚拟滚动状态 ----------
+// 条目高度按布局模式分别缓存（宽/窄屏条目高度差异较大），未测量的条目用平均值估算
+const heightCache = { wide: new Map(), narrow: new Map() };
+const heightStats = { wide: { sum: 0, count: 0 }, narrow: { sum: 0, count: 0 } };
+let renderStart = 0; // 当前挂载窗口 [renderStart, renderEnd)
+let renderEnd = 0;
+let prefixOffsets = new Float64Array(0); // prefixOffsets[i]：第 i 条顶部相对列表内容顶部的偏移
+let prefixDirty = true;
 
 function loadLocalSubmissions() {
   try {
@@ -211,8 +219,15 @@ function buildEntries(enUs, zhCn, communityData) {
 }
 
 function renderData(enUs, zhCn, communityData) {
+  // 刷新前记录视野锚点：数据更新后按锚点重建窗口，保证滚动位置不变
+  const anchor = captureAnchor();
   allEntries = buildEntries(enUs, zhCn, communityData);
-  applyFilters();
+  filteredEntries = computeFilteredEntries();
+  invalidatePrefix();
+  if (anchor) restoreAnchor(anchor);
+  else resetToTop();
+  updateSelectedCount();
+  updateViewAnchor();
 }
 
 // 首屏优先用浏览器缓存（localStorage）立即渲染，减少白屏等待
@@ -291,6 +306,7 @@ function buildEntry(e) {
   li.dataset.entryId = e.id;
 
   const community = (e.community || []).slice().sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+  const draft = inputDrafts.get(e.id) || '';
   li.innerHTML = `
     <div class="entry-left">
       <div class="key">${highlight(e.id)}</div>
@@ -300,18 +316,15 @@ function buildEntry(e) {
     <div class="entry-right">
       <div class="choices">${community.map(c => communityItemHtml(e.id, c)).join('')}</div>
       <div class="submit-row">
-        <input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名">
+        <input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" value="${escapeHtml(draft)}">
         <button type="button" class="submit-own">确定</button>
       </div>
     </div>`;
   return li;
 }
 
-function applyFilters() {
-  // 记录滚动位置，重渲染后恢复，避免输入/选择导致页面跳动
-  const scrollX = window.scrollX;
-  const scrollY = window.scrollY;
-
+// 计算过滤+排序后的条目（不触碰 DOM）
+function computeFilteredEntries() {
   let entries = allEntries.slice();
 
   currentQuery = (document.getElementById('search-input').value || '').trim();
@@ -326,7 +339,9 @@ function applyFilters() {
   }
 
   const filter = document.getElementById('filter-select').value;
-  if (filter === 'pending') {
+  if (filter === 'has-community') {
+    entries = entries.filter(e => (e.community || []).length > 0);
+  } else if (filter === 'pending') {
     entries = entries.filter(e => (e.community || []).some(c => c.state === 'pending'));
   } else if (filter === 'review') {
     entries = entries.filter(e => (e.community || []).some(c => c.state === 'review'));
@@ -340,168 +355,239 @@ function applyFilters() {
     entries.sort((a, b) => sum(b) - sum(a));
   }
 
-  filteredEntries = entries;
-  resetRenderedList();
-  renderMore();
-  updateSelectedCount();
-  window.scrollTo(scrollX, scrollY);
+  return entries;
 }
 
-// 清空已渲染列表并重置窗口状态
-function resetRenderedList() {
-  document.getElementById('entries-list').innerHTML = '';
-  visibleCount = 0;
-  renderedStart = 0;
-  spacerHeight = 0;
-  // 列表重建后旧条目已卸载，终止仍在进行的定位流程，避免用失效节点继续校准
-  scrollJumpToken++;
+function applyFilters() {
+  filteredEntries = computeFilteredEntries();
+  scrollJumpToken++; // 终止进行中的定位流程
   jumpInProgress = false;
+  invalidatePrefix();
+  resetToTop();
+  updateSelectedCount();
+  updateViewAnchor();
 }
 
-function renderMore(size = PAGE_SIZE) {
+// ---------- 虚拟滚动 ----------
+// 滚动区域只挂载可视位置附近的少量条目，其余条目的高度由上下占位条承担，
+// DOM 数量恒定后，折叠动画、自动刷新等操作不再随条目总数变慢
+function isNarrow() {
+  return NARROW_LAYOUT.matches;
+}
+
+function activeHeights() {
+  return isNarrow() ? heightCache.narrow : heightCache.wide;
+}
+
+function activeStats() {
+  return isNarrow() ? heightStats.narrow : heightStats.wide;
+}
+
+let cachedListGap = null;
+function listGap() {
+  if (cachedListGap == null) {
+    const list = document.getElementById('entries-list');
+    cachedListGap = parseFloat(getComputedStyle(list).rowGap) || 0;
+  }
+  return cachedListGap;
+}
+
+// 未测量条目的高度估算：优先用同布局下已测量条目的平均值
+function defaultEntryHeight() {
+  const stats = activeStats();
+  return stats.count > 0 ? stats.sum / stats.count : (isNarrow() ? 260 : 96);
+}
+
+function entryHeight(entry) {
+  const h = activeHeights().get(entry.id);
+  return h == null ? defaultEntryHeight() : h;
+}
+
+function invalidatePrefix() {
+  prefixDirty = true;
+}
+
+// 前缀偏移：prefixOffsets[i] 为第 i 条顶部相对列表内容顶部的距离（含条目间距）
+function rebuildPrefix() {
+  const n = filteredEntries.length;
+  const gap = listGap();
+  prefixOffsets = new Float64Array(n + 1);
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    prefixOffsets[i] = acc;
+    acc += entryHeight(filteredEntries[i]) + gap;
+  }
+  prefixOffsets[n] = acc;
+  prefixDirty = false;
+}
+
+// 当前滚动视口顶部在「列表内容坐标系」中的位置
+function viewportPosInList() {
   const list = document.getElementById('entries-list');
-  const next = filteredEntries.slice(visibleCount, visibleCount + size);
-  for (const e of next) list.appendChild(buildEntry(e));
-  visibleCount += next.length;
-}
-
-// 分帧补渲染到目标条目，避免一次性插入大量 DOM 造成移动端长任务卡顿
-function renderUntil(idx) {
-  return new Promise(resolve => {
-    const step = () => {
-      if (visibleCount > idx || visibleCount >= filteredEntries.length) { resolve(); return; }
-      renderMore(200);
-      requestAnimationFrame(step);
-    };
-    step();
-  });
-}
-
-function topSpacer() {
-  const first = document.getElementById('entries-list').firstElementChild;
-  return first && first.classList.contains('entries-spacer') ? first : null;
-}
-
-// 定位结束后裁剪上方已渲染条目，用等高占位条代替：
-// 滑动区域 DOM 数量保持恒定，折叠动画等高频布局操作不再随条目数变慢
-function trimAbove(keepFrom) {
-  if (keepFrom <= renderedStart) return;
-  const list = document.getElementById('entries-list');
-  const spacer = topSpacer();
-  const firstNode = spacer ? spacer.nextElementSibling : list.firstElementChild;
-  if (!firstNode) return;
-
-  // 找到要删除的最后一个节点及其后继节点，用两者顶部距离精确测量被移除区域高度（含间距）
-  const removeCount = Math.min(keepFrom - renderedStart, visibleCount - renderedStart);
-  let lastNode = firstNode;
-  for (let i = 1; i < removeCount; i++) {
-    if (!lastNode.nextElementSibling) break;
-    lastNode = lastNode.nextElementSibling;
-  }
-  const nextNode = lastNode.nextElementSibling;
-  if (!nextNode) return; // 没有后续条目，无法测量
-  const span = nextNode.getBoundingClientRect().top - firstNode.getBoundingClientRect().top;
-
-  for (let i = 0, node = firstNode; i < removeCount && node && node !== nextNode; i++) {
-    const next = node.nextElementSibling;
-    node.remove();
-    node = next;
-  }
-  renderedStart += removeCount;
-
-  let sp = spacer;
-  if (sp) {
-    spacerHeight += span;
-  } else {
-    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
-    spacerHeight = Math.max(0, span - gap);
-    sp = document.createElement('li');
-    sp.className = 'entries-spacer';
-    list.insertBefore(sp, list.firstElementChild);
-  }
-  sp.style.height = spacerHeight + 'px';
-}
-
-// 向上滚动接近占位条时，分批恢复其上方的真实条目并保持视觉位置不变
-let lastRestoreAt = 0;
-function maybeRestoreAbove() {
-  const spacer = topSpacer();
-  if (!spacer || renderedStart === 0) return;
-  if (performance.now() - lastRestoreAt < 200) return; // 限流，避免自触发滚动连续恢复
   const section = document.getElementById('entries-section');
-  const spacerBottom = spacer.getBoundingClientRect().bottom;
-  const viewLimit = NARROW_LAYOUT.matches
-    ? section.getBoundingClientRect().top + section.clientHeight + 600
-    : window.innerHeight + 600;
-  if (spacerBottom > viewLimit) return; // 占位条还远，无需恢复
-  lastRestoreAt = performance.now();
-
-  const list = document.getElementById('entries-list');
-  const anchor = spacer.nextElementSibling;
-  if (!anchor) return;
-  const newStart = Math.max(0, renderedStart - 100);
-  const frag = document.createDocumentFragment();
-  for (let i = newStart; i < renderedStart; i++) frag.appendChild(buildEntry(filteredEntries[i]));
-
-  const before = anchor.getBoundingClientRect().top;
-  list.insertBefore(frag, anchor);
-  const shift = anchor.getBoundingClientRect().top - before;
-  if (NARROW_LAYOUT.matches) section.scrollTop += shift;
-  else window.scrollBy(0, shift);
-
-  spacerHeight -= shift;
-  renderedStart = newStart;
-  if (renderedStart === 0 || spacerHeight <= 1) {
-    // 移除占位条会带走一个条目间距，补偿滚动位置避免跳动
-    const first = spacer.nextElementSibling;
-    const beforeTop = first ? first.getBoundingClientRect().top : 0;
-    spacer.remove();
-    if (first) {
-      const delta = first.getBoundingClientRect().top - beforeTop;
-      if (NARROW_LAYOUT.matches) section.scrollTop += delta;
-      else window.scrollBy(0, delta);
-    }
-    spacerHeight = 0;
-  } else {
-    spacer.style.height = spacerHeight + 'px';
-  }
+  return isNarrow()
+    ? -(list.getBoundingClientRect().top - section.getBoundingClientRect().top)
+    : -list.getBoundingClientRect().top;
 }
 
-// 拖动滚动条远距离滑动时，视口顶部可能直接落入上方占位区（该区域没有真实 DOM），
-// 会看到大片空白；此处按占位区内的相对位置立即重建附近的真实条目
-function ensureVisibleContent() {
-  const spacer = topSpacer();
-  if (!spacer || renderedStart === 0 || spacerHeight <= 1) return;
-  const section = document.getElementById('entries-section');
-  const viewTop = NARROW_LAYOUT.matches
-    ? section.getBoundingClientRect().top + 1
-    : (document.getElementById('top-bar')?.getBoundingClientRect().bottom || 0) + 1;
-  const rect = spacer.getBoundingClientRect();
-  if (rect.top >= viewTop || rect.bottom <= viewTop) return; // 视口顶部不在占位区内
+// 可见区域顶部参考线（宽屏扣除吸顶顶栏，窄屏为列表区顶部）
+function viewTopLine() {
+  if (isNarrow()) return document.getElementById('entries-section').getBoundingClientRect().top;
+  return document.getElementById('top-bar')?.getBoundingClientRect().bottom || 0;
+}
 
-  const offset = Math.min(spacerHeight, Math.max(0, viewTop - rect.top));
-  const start = Math.max(0, Math.min(renderedStart - 1, Math.floor((offset / spacerHeight) * renderedStart)));
-  // 占位条按被保留条目的比例收缩且略小于当前偏移，保证视口落在真实条目上而非占位条内
-  const newSpacerHeight = Math.max(0, Math.min(
-    Math.round(spacerHeight * (start / renderedStart)),
-    Math.round(offset) - 2
-  ));
+// 二分查找包含指定内容位置的条目索引
+function indexAtPos(pos) {
+  const n = filteredEntries.length;
+  if (!n) return 0;
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (prefixOffsets[mid] <= pos) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
 
+function scrollByPx(delta) {
+  if (!delta) return;
+  if (isNarrow()) document.getElementById('entries-section').scrollTop += delta;
+  else window.scrollBy(0, delta);
+}
+
+// 挂载 [start, end) 区间条目，用上下占位条补齐其余部分的高度
+function mountWindow(start, end) {
   const list = document.getElementById('entries-list');
-  list.innerHTML = '';
-  const end = Math.min(filteredEntries.length, start + 150);
+  const n = filteredEntries.length;
+  start = Math.max(0, Math.min(start, n));
+  end = Math.max(start, Math.min(end, n));
+
   const frag = document.createDocumentFragment();
+  let topSpacer = null;
+  let bottomSpacer = null;
+  if (start > 0) {
+    topSpacer = document.createElement('li');
+    topSpacer.className = 'entries-spacer';
+    frag.appendChild(topSpacer);
+  }
   for (let i = start; i < end; i++) frag.appendChild(buildEntry(filteredEntries[i]));
-  renderedStart = start;
-  visibleCount = end;
-  spacerHeight = start > 0 ? newSpacerHeight : 0;
-  if (spacerHeight > 0) {
-    const sp = document.createElement('li');
-    sp.className = 'entries-spacer';
-    sp.style.height = spacerHeight + 'px';
-    list.appendChild(sp);
+  if (end < n) {
+    bottomSpacer = document.createElement('li');
+    bottomSpacer.className = 'entries-spacer';
+    frag.appendChild(bottomSpacer);
   }
+  list.innerHTML = '';
   list.appendChild(frag);
+
+  // 实测本窗口条目高度并更新缓存，供前缀偏移与占位条高度使用
+  const heights = activeHeights();
+  const stats = activeStats();
+  for (const node of list.querySelectorAll('.entry')) {
+    const h = node.getBoundingClientRect().height;
+    if (!h) continue;
+    const id = node.dataset.entryId;
+    const prev = heights.get(id);
+    if (prev == null) { stats.sum += h; stats.count++; }
+    else stats.sum += h - prev;
+    heights.set(id, h);
+  }
+  renderStart = start;
+  renderEnd = end;
+  rebuildPrefix();
+
+  const gap = listGap();
+  if (topSpacer) topSpacer.style.height = Math.max(0, prefixOffsets[start] - gap) + 'px';
+  if (bottomSpacer) bottomSpacer.style.height = Math.max(0, prefixOffsets[n] - prefixOffsets[end] - gap) + 'px';
+  updateListScrollbar();
+}
+
+// 已挂载窗口是否完整覆盖当前视口（上不露占位空白、下不露占位空白）
+function windowCoversViewport() {
+  const entries = document.querySelectorAll('#entries-list .entry');
+  if (!entries.length) return false;
+  const last = entries[entries.length - 1];
+  const bottom = isNarrow()
+    ? document.getElementById('entries-section').getBoundingClientRect().bottom
+    : window.innerHeight;
+  return last.getBoundingClientRect().bottom >= bottom;
+}
+
+// 根据当前滚动位置调整挂载窗口；跨越窗口时保持视觉位置连续，避免跳动
+function updateWindow() {
+  const n = filteredEntries.length;
+  if (!n) return;
+  if (prefixDirty) rebuildPrefix();
+
+  const pos = viewportPosInList();
+  const idx = indexAtPos(pos);
+  const start = Math.max(0, idx - OVERSCAN_ABOVE);
+  const end = Math.min(n, start + WINDOW_SIZE);
+
+  if (start === renderStart && end === renderEnd) return; // 窗口无需变化
+  if (renderEnd > renderStart && idx >= renderStart && windowCoversViewport()) return; // 窗口已覆盖视口
+
+  const list = document.getElementById('entries-list');
+  // 旧窗口中某个条目的视觉位置，重建后按它对齐
+  let anchorEl = null;
+  let anchorTop = 0;
+  if (renderEnd > renderStart) {
+    const aIdx = Math.min(Math.max(idx, renderStart), renderEnd - 1);
+    const node = list.querySelector(`.entry[data-entry-id="${CSS.escape(filteredEntries[aIdx].id)}"]`);
+    if (node) { anchorEl = node; anchorTop = node.getBoundingClientRect().top; }
+  }
+  const anchorId = anchorEl ? anchorEl.dataset.entryId : null;
+
+  mountWindow(start, end);
+
+  const anchor = anchorId
+    ? list.querySelector(`.entry[data-entry-id="${CSS.escape(anchorId)}"]`)
+    : null;
+  if (anchor) {
+    scrollByPx(anchor.getBoundingClientRect().top - anchorTop);
+    return;
+  }
+
+  // 直接拖动滚动条跨过整个窗口时没有共同锚点：把目标条目对齐到视口顶部。
+  // 注意不能用挂载前的位置估算做基准——新窗口测量会更新平均高度，
+  // 前缀偏移随之变化，按旧基准对齐会把内容顶到视口之外
+  const el = list.querySelector(`.entry[data-entry-id="${CSS.escape(filteredEntries[idx].id)}"]`);
+  if (el) scrollByPx(el.getBoundingClientRect().top - viewTopLine());
+}
+
+// 记录视野顶部条目及其相对视口顶部的偏移，供数据刷新后还原
+function captureAnchor() {
+  if (!filteredEntries.length || renderEnd <= renderStart) return null;
+  if (prefixDirty) rebuildPrefix();
+  const base = isNarrow() ? document.getElementById('entries-section').getBoundingClientRect().top : 0;
+  const idx = indexAtPos(viewportPosInList());
+  let el = document.querySelector(`.entry[data-entry-id="${CSS.escape(filteredEntries[idx].id)}"]`);
+  if (!el) {
+    // 兜底：取第一条底边越过视口顶部的已挂载条目
+    for (const node of document.querySelectorAll('#entries-list .entry')) {
+      if (node.getBoundingClientRect().bottom > base) { el = node; break; }
+    }
+  }
+  if (!el) return null;
+  return { id: el.dataset.entryId, offset: el.getBoundingClientRect().top - base };
+}
+
+// 按锚点重建窗口并把锚点放回原视觉位置（自动刷新后保持滚动位置）
+function restoreAnchor(anchor) {
+  const idx = filteredEntries.findIndex(e => e.id === anchor.id);
+  if (idx < 0) { resetToTop(); return; }
+  const start = Math.max(0, idx - OVERSCAN_ABOVE);
+  mountWindow(start, Math.min(filteredEntries.length, start + WINDOW_SIZE));
+  const el = document.querySelector(`.entry[data-entry-id="${CSS.escape(anchor.id)}"]`);
+  if (!el) return;
+  const base = isNarrow() ? document.getElementById('entries-section').getBoundingClientRect().top : 0;
+  scrollByPx(el.getBoundingClientRect().top - base - anchor.offset);
+}
+
+function resetToTop() {
+  mountWindow(0, Math.min(filteredEntries.length, WINDOW_SIZE));
+  if (isNarrow()) document.getElementById('entries-section').scrollTop = 0;
+  else window.scrollTo(0, 0);
 }
 
 function updateSelectedCount() {
@@ -585,22 +671,26 @@ function showEntriesPanel() {
 // 定位流程进行期间忽略用户手动滚动（滚轮/触摸/按键不打断）；
 // 仅每次新的定位会递增令牌，取消上一轮尚未完成的流程
 let scrollJumpToken = 0;
-// 定位流程进行中：暂停向上恢复占位条，避免其插入条目后的滚动补偿与定位抢滚动位置
+// 定位流程进行中：暂停滚动驱动的窗口重建，避免重建后的对齐校正与定位抢滚动位置
 let jumpInProgress = false;
 
-// 滚动到指定条目：恒定速度滑动 100ms → 未到达则立即跳转 → 缓滑动微调并复核。
-// 懒渲染条目（content-visibility）由估算高度变为真实高度会引起偏移，需要多轮校准
-function scrollToEntry(target, flash = true) {
+// 定位到指定条目：按索引挂载目标附近窗口 → 居中 → 逐帧校正余差
+function scrollToEntry(idx, flash = true) {
+  const entry = filteredEntries[idx];
+  if (!entry) return;
   const token = ++scrollJumpToken;
   jumpInProgress = true;
   const section = document.getElementById('entries-section');
-  const narrow = NARROW_LAYOUT.matches;
-  const alive = () => token === scrollJumpToken;
+
+  const start = Math.max(0, idx - OVERSCAN_ABOVE);
+  mountWindow(start, Math.min(filteredEntries.length, start + WINDOW_SIZE));
+  const el = document.querySelector(`.entry[data-entry-id="${CSS.escape(entry.id)}"]`);
+  if (!el) { jumpInProgress = false; return; }
 
   // 返回「目标当前位置」与「居中期望位置」的差值：正值表示还需向下滚动
   const measure = () => {
-    const rect = target.getBoundingClientRect();
-    if (narrow) {
+    const rect = el.getBoundingClientRect();
+    if (isNarrow()) {
       const sRect = section.getBoundingClientRect();
       return rect.top - sRect.top - Math.max(0, (section.clientHeight - rect.height) / 2);
     }
@@ -613,80 +703,23 @@ function scrollToEntry(target, flash = true) {
     return rect.top - inset;
   };
 
-  const move = (delta, smooth) => {
-    if (narrow) {
-      if (smooth) section.scrollTo({ top: section.scrollTop + delta, behavior: 'smooth' });
-      else section.scrollTop += delta;
-    } else if (smooth) {
-      window.scrollTo({ top: window.scrollY + delta, behavior: 'smooth' });
-    } else {
-      window.scrollBy(0, delta);
-    }
-  };
-
-  // 1）以恒定速度滑向估算位置，最多 300ms；计时结束仍未到达则立即跳转
-  const slowScroll = (done) => {
-    const from = narrow ? section.scrollTop : window.scrollY;
-    const distance = measure();
-    const total = Math.abs(distance);
-    if (total < 2) { done(); return; }
-    const speed = 4000; // 恒定速度：像素/秒
-    const sign = distance < 0 ? -1 : 1;
-    const startTime = performance.now();
-    const jumpToEnd = () => {
-      if (narrow) section.scrollTop = from + distance;
-      else window.scrollTo({ top: from + distance });
-    };
-    const step = (now) => {
-      if (!alive()) return;
-      const elapsed = now - startTime;
-      const traveled = Math.min(total, (speed * elapsed) / 1000);
-      if (narrow) section.scrollTop = from + sign * traveled;
-      else window.scrollTo({ top: from + sign * traveled });
-      if (traveled >= total) { done(); return; } // 已到达
-      if (elapsed >= 300) { // 超时未到达：立即跳转，再进入微调
-        jumpToEnd();
-        done();
-        return;
-      }
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  };
-
-  // 定位流程结束：裁剪上方已渲染条目为占位条，让滑动区域 DOM 数量保持恒定
-  const finish = () => {
-    if (!alive()) return;
-    jumpInProgress = false;
-    const idx = filteredEntries.findIndex(en => en.id === target.dataset.entryId);
-    if (idx > renderedStart + 100) trimAbove(idx - 80);
-  };
-
-  // 2）渲染稳定后缓滑动微调，最多两轮
-  // 3）微调结束后连续多帧瞬时校正余差：懒渲染条目落位后真实高度与估算值不同，
-  //    仅靠缓滑动会停在偏差处，需逐帧把余差直接补齐，保证最终落在目标位置
-  const settle = (frames) => {
-    if (!alive()) return;
-    const delta = measure();
-    if (Math.abs(delta) <= 1 || frames >= 10) { finish(); return; }
-    move(delta, false);
-    requestAnimationFrame(() => settle(frames + 1));
-  };
-
-  const nudge = (round) => {
-    if (!alive()) return;
-    const delta = measure();
-    if (Math.abs(delta) <= 1 || round >= 2) { settle(0); return; }
-    move(delta, true);
-    setTimeout(() => nudge(round + 1), 450);
-  };
-
-  slowScroll(() => setTimeout(() => nudge(0), 150));
+  scrollByPx(measure());
 
   if (flash) {
-    target.classList.add('flash');
-    setTimeout(() => target.classList.remove('flash'), 1200);
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1200);
   }
+
+  // 挂载后字体/换行可能微调高度，连续多帧校正余差
+  let frames = 0;
+  const settle = () => {
+    if (token !== scrollJumpToken) return;
+    const delta = measure();
+    if (Math.abs(delta) <= 1 || frames++ >= 10) { jumpInProgress = false; return; }
+    scrollByPx(delta);
+    requestAnimationFrame(settle);
+  };
+  requestAnimationFrame(settle);
 }
 
 document.addEventListener('click', (e) => {
@@ -696,30 +729,17 @@ document.addEventListener('click', (e) => {
     // 提交确认弹窗中的列表仅作展示，不参与定位跳转，也不闪红
     if (changeItem.closest('#submit-modal')) return;
     const entryId = changeItem.dataset.entryId;
-    const jump = () => {
-      const el = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
-      if (!el) return;
-      showEntriesPanel(); // 确认能定位后再切换窄屏左右面板
-      scrollToEntry(el);
-    };
-    const target = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
-    if (target) {
-      jump();
-    } else {
-      // 目标条目可能因分页尚未渲染：分帧补渲染，避免阻塞主线程
-      const idx = filteredEntries.findIndex(en => en.id === entryId);
-      if (idx >= 0) {
-        // 目标在已裁剪的占位区内，无法增量补渲染，需从列表头部重建
-        if (idx < renderedStart) resetRenderedList();
-        renderUntil(idx).then(jump);
-      } else {
-        // 条目被搜索/筛选排除在滚动区外，无法定位：闪红提示
-        changeItem.classList.remove('flash-error');
-        void changeItem.offsetWidth; // 强制重排以重启动画
-        changeItem.classList.add('flash-error');
-        setTimeout(() => changeItem.classList.remove('flash-error'), 1200);
-      }
+    const idx = filteredEntries.findIndex(en => en.id === entryId);
+    if (idx < 0) {
+      // 条目被搜索/筛选排除在滚动区外，无法定位：闪红提示
+      changeItem.classList.remove('flash-error');
+      void changeItem.offsetWidth; // 强制重排以重启动画
+      changeItem.classList.add('flash-error');
+      setTimeout(() => changeItem.classList.remove('flash-error'), 1200);
+      return;
     }
+    showEntriesPanel(); // 确认条目存在后再切换窄屏左右面板
+    scrollToEntry(idx);
     return;
   }
 
@@ -769,35 +789,24 @@ document.addEventListener('click', (e) => {
 
     addPendingTranslation(entryId, val);
     insertPendingIntoDom(entryId, val);
-    const newInput = document.querySelector(`.entry[data-entry-id="${entryId}"] .new-translation`);
-    if (newInput) newInput.focus({ preventScroll: true });
+    inputDrafts.delete(entryId);
+    input.value = ''; // 提交后清空输入框，方便继续输入下一个译名
+    input.focus({ preventScroll: true });
   }
 });
 
-// 跟随滚动自动加载（滚动接近底部时加载下一批）
+// 滚动监听：按滚动位置重建挂载窗口，并记录视野锚点
 let scrollTicking = false;
 const NARROW_LAYOUT = window.matchMedia('(max-width: 640px)');
-
-function nearListBottom() {
-  if (NARROW_LAYOUT.matches) {
-    // 窄屏：列表区是独立滚动容器
-    const section = document.getElementById('entries-section');
-    return section.scrollTop + section.clientHeight >= section.scrollHeight - 800;
-  }
-  return window.innerHeight + window.scrollY >= document.body.scrollHeight - 800;
-}
 
 function handleListScroll() {
   if (scrollTicking) return;
   scrollTicking = true;
   requestAnimationFrame(() => {
     scrollTicking = false;
-    if (!jumpInProgress) {
-      ensureVisibleContent();
-      maybeRestoreAbove();
-    }
+    if (!jumpInProgress) updateWindow();
     updateViewAnchor();
-    if (visibleCount < filteredEntries.length && nearListBottom()) renderMore();
+    updateListScrollbar();
   });
 }
 
@@ -805,29 +814,103 @@ function handleListScroll() {
 let lastAnchorId = null;
 
 function updateViewAnchor() {
-  const children = document.getElementById('entries-list').children;
-  if (!children.length) return;
-  const viewTop = NARROW_LAYOUT.matches
-    ? document.getElementById('entries-section').getBoundingClientRect().top
-    : (document.getElementById('top-bar')?.getBoundingClientRect().bottom || 0);
-  // 二分查找第一个底边越过视野顶部的条目（首个节点可能是上方占位条）
-  let lo = 0;
-  let hi = children.length - 1;
-  let found = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const node = children[mid];
-    if (node.classList.contains('entries-spacer')) { lo = mid + 1; continue; }
-    if (node.getBoundingClientRect().bottom > viewTop) { found = mid; hi = mid - 1; }
-    else { lo = mid + 1; }
+  const entries = document.querySelectorAll('#entries-list .entry');
+  if (!entries.length) return;
+  const line = viewTopLine();
+  for (const node of entries) {
+    if (node.getBoundingClientRect().bottom > line) {
+      lastAnchorId = node.dataset.entryId;
+      return;
+    }
   }
-  if (found < 0) return;
-  const id = children[found].dataset.entryId;
-  if (id) lastAnchorId = id;
+  lastAnchorId = entries[entries.length - 1].dataset.entryId;
 }
 
-// 宽窄屏切换：滚动容器、条目宽度（进而高度）和上方占位条高度都按旧布局算的，
-// 直接沿用旧状态会位置错乱，需要按锚点条目重建列表并重新定位
+// ---------- 自制滚动条 ----------
+// 宽屏固定在视口最右侧，窄屏用 sticky 容器贴在列表区右侧；
+// 容器本身零宽、滑块绝对定位，不占用任何布局空间，也不影响窄屏横向滑动对齐
+const listScrollbar = document.getElementById('list-scrollbar');
+const listScrollbarThumb = document.getElementById('list-scrollbar-thumb');
+let scrollbarDrag = null;
+
+// 当前滚动容器的度量与滚动设置：宽屏用页面滚动，窄屏用列表区滚动
+function scrollbarTarget() {
+  if (NARROW_LAYOUT.matches) {
+    const section = document.getElementById('entries-section');
+    return {
+      view: section.clientHeight,
+      total: section.scrollHeight,
+      pos: section.scrollTop,
+      scrollTo: (v) => { section.scrollTop = v; }
+    };
+  }
+  const view = window.innerHeight;
+  const total = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+  return {
+    view,
+    total,
+    pos: window.scrollY,
+    scrollTo: (v) => window.scrollTo(0, v)
+  };
+}
+
+function updateListScrollbar() {
+  if (!listScrollbar || !listScrollbarThumb) return;
+  const target = scrollbarTarget();
+  // 窄屏容器随列表内容滚动，用 transform 抵消滚动量，始终贴住列表可视区顶部
+  listScrollbar.style.transform = NARROW_LAYOUT.matches ? `translateY(${target.pos}px)` : '';
+  const trackH = Math.max(0, target.view - 16); // 上下各留 8px
+  const maxScroll = Math.max(0, target.total - target.view);
+  if (target.total <= target.view + 4 || trackH < 40) {
+    listScrollbar.classList.remove('active');
+    return;
+  }
+  listScrollbar.classList.add('active');
+  const thumbH = Math.max(36, Math.round(trackH * target.view / target.total));
+  const maxTravel = Math.max(1, trackH - thumbH);
+  const top = 8 + (maxScroll > 0 ? (target.pos / maxScroll) * maxTravel : 0);
+  listScrollbarThumb.style.height = thumbH + 'px';
+  listScrollbarThumb.style.transform = `translateY(${top}px)`;
+}
+
+if (listScrollbarThumb) {
+  listScrollbarThumb.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const target = scrollbarTarget();
+    const trackH = Math.max(0, target.view - 16);
+    const thumbH = listScrollbarThumb.offsetHeight || 36;
+    scrollbarDrag = {
+      startY: e.clientY,
+      startScroll: target.pos,
+      maxTravel: Math.max(1, trackH - thumbH),
+      maxScroll: Math.max(0, target.total - target.view),
+      scrollTo: target.scrollTo
+    };
+    listScrollbarThumb.setPointerCapture(e.pointerId);
+  });
+
+  listScrollbarThumb.addEventListener('pointermove', (e) => {
+    if (!scrollbarDrag) return;
+    const dy = e.clientY - scrollbarDrag.startY;
+    scrollbarDrag.scrollTo(
+      scrollbarDrag.startScroll + (dy / scrollbarDrag.maxTravel) * scrollbarDrag.maxScroll
+    );
+  });
+
+  const endScrollbarDrag = () => { scrollbarDrag = null; };
+  listScrollbarThumb.addEventListener('pointerup', endScrollbarDrag);
+  listScrollbarThumb.addEventListener('pointercancel', endScrollbarDrag);
+}
+
+// 列表区尺寸变化（折叠顶栏、旋转屏幕等）或页面内容高度变化时重新计算滑块几何
+const scrollbarResizeObserver = new ResizeObserver(() => requestAnimationFrame(updateListScrollbar));
+scrollbarResizeObserver.observe(document.getElementById('entries-section'));
+scrollbarResizeObserver.observe(document.body);
+window.addEventListener('resize', () => requestAnimationFrame(updateListScrollbar));
+
+
+// 宽窄屏切换：条目宽度与高度估算都按旧布局算的，
+// 直接沿用旧状态会位置错乱，需要按锚点条目重建窗口并重新对齐
 let layoutModeTimer = 0;
 NARROW_LAYOUT.addEventListener('change', () => {
   clearTimeout(layoutModeTimer);
@@ -838,24 +921,39 @@ function restoreAfterLayoutModeChange() {
   scrollJumpToken++; // 终止仍在进行的定位流程
   jumpInProgress = false;
   const anchorId = lastAnchorId;
-  resetRenderedList();
   const mainEl = document.querySelector('main');
   if (mainEl) mainEl.scrollLeft = 0; // 回到条目列表面板，避免残留横向偏移
   document.getElementById('entries-section').scrollTop = 0;
   window.scrollTo(0, 0);
-  renderMore();
+  invalidatePrefix(); // 新布局使用独立的高度缓存
+
   const idx = anchorId ? filteredEntries.findIndex(en => en.id === anchorId) : -1;
-  if (idx <= 0) return; // 锚点在首屏内，重建后已在视野中
-  renderUntil(idx).then(() => {
-    const el = document.querySelector(`.entry[data-entry-id="${anchorId}"]`);
-    if (!el) return;
-    showEntriesPanel();
-    scrollToEntry(el, false);
-  });
+  if (idx <= 0) {
+    resetToTop();
+    return;
+  }
+  const start = Math.max(0, idx - OVERSCAN_ABOVE);
+  mountWindow(start, Math.min(filteredEntries.length, start + WINDOW_SIZE));
+  const el = document.querySelector(`.entry[data-entry-id="${CSS.escape(anchorId)}"]`);
+  if (!el) return;
+  showEntriesPanel();
+  scrollByPx(el.getBoundingClientRect().top - viewTopLine());
+  updateViewAnchor();
+  updateListScrollbar();
 }
 
 window.addEventListener('scroll', handleListScroll, { passive: true });
 document.getElementById('entries-section').addEventListener('scroll', handleListScroll, { passive: true });
+// 记录输入框草稿：自动刷新重渲染后恢复，避免用户已输入内容被清空
+document.addEventListener('input', (e) => {
+  const input = e.target.closest?.('.new-translation');
+  if (!input) return;
+  const entryId = input.closest('.entry')?.dataset.entryId;
+  if (!entryId) return;
+  if (input.value) inputDrafts.set(entryId, input.value);
+  else inputDrafts.delete(entryId);
+});
+
 // 输入框按 Enter 相当于点击确定
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
@@ -1155,6 +1253,7 @@ if (topBarToggle) {
       collapseAnimating = false;
       syncPanelStickyOffset();
       syncFooterHeight();
+      updateListScrollbar();
     }, 320);
   });
 }
