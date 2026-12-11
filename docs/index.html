@@ -42,6 +42,7 @@
         </select>
         <select id="filter-select">
           <option value="all">全部</option>
+          <option value="has-community">有社区译名</option>
           <option value="pending">有待提交</option>
           <option value="review">有待审核</option>
         </select>
@@ -51,6 +52,7 @@
 
   <main>
     <section id="entries-section">
+      <div id="list-scrollbar" class="list-scrollbar" aria-hidden="true"><div id="list-scrollbar-thumb" class="list-scrollbar-thumb"></div></div>
       <div id="load-error" class="load-error" hidden>
         <span class="load-error-text">数据加载失败，请检查网络后重试</span>
         <button type="button" id="load-retry">重试</button>

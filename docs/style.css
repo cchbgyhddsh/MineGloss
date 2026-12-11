@@ -29,7 +29,12 @@ html {
   /* 预留滚动条槽位：不可滚动时不显示滚动条，但宽度不变，避免筛选时页面抖动 */
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* 隐藏原生滚动条：虚拟列表依赖精确滚动定位，禁止用户拖拽原生滚动条 */
+  scrollbar-width: none;
 }
+
+/* 隐藏页面原生滚动条（Chromium/WebKit），滚动本身不受影响 */
+html::-webkit-scrollbar { display: none; }
 
 body {
   max-width: 1280px;
@@ -379,6 +384,8 @@ main {
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
+  /* 虚拟列表自行校正滚动位置，禁用浏览器滚动锚定避免二次偏移 */
+  overflow-anchor: none;
 }
 
 /* 顶部占位条：代表被裁剪到视口上方的条目，高度由 JS 精确设置 */
@@ -388,6 +395,34 @@ main {
   padding: 0;
   list-style: none;
 }
+
+/* ---------- 自制滚动条 ---------- */
+/* 宽屏：固定在视口最右侧；容器零宽、滑块绝对定位，整个滚动条不占据任何布局空间 */
+.list-scrollbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 60;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.list-scrollbar.active { opacity: 1; }
+
+.list-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 6px;
+  border-radius: 3px;
+  background: rgba(107, 100, 90, 0.36);
+  pointer-events: auto;
+  touch-action: none;
+  will-change: transform;
+}
+.list-scrollbar-thumb:active { background: rgba(107, 100, 90, 0.6); }
 
 .entry {
   display: flex;
@@ -400,8 +435,6 @@ main {
   box-shadow:
     inset -2px -2px 0 rgba(120, 100, 70, 0.08),
     inset 2px 2px 0 rgba(255, 255, 255, 0.7);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 92px;
 }
 .entry:hover { background: #f8f4ea; }
 
@@ -1024,6 +1057,7 @@ mark {
 
   #entries-section {
     /* 滑动面板铺满，左右间距转移到内容上；下边距与已选改动框保持一致 */
+    position: relative;
     padding: 1rem 1.25rem;
     overflow-x: hidden;
     overflow-y: auto;
@@ -1031,6 +1065,21 @@ mark {
     scrollbar-width: none;
     -ms-overflow-style: none;
     scrollbar-gutter: auto;
+  }
+
+  /* 窄屏自制滚动条：绝对定位在列表区内，JS 用 transform 抵消滚动，始终贴住可视区顶部 */
+  .list-scrollbar {
+    position: absolute;
+    top: 0;
+    right: 3px;
+    bottom: auto;
+    height: 0;
+    margin: 0;
+    z-index: 30;
+  }
+  /* 容器已贴到列表区右边缘，滑块直接对齐容器，位于屏幕最右侧 */
+  .list-scrollbar-thumb {
+    right: 0;
   }
 
   #changes-panel {
