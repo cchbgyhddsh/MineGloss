@@ -444,46 +444,85 @@ function showEntriesPanel() {
     + section.getBoundingClientRect().left - mainEl.getBoundingClientRect().left;
 }
 
-// 滚动到指定条目：瞬时定位后连续数帧校准，消解懒渲染条目高度变化带来的偏移
-function scrollToEntry(target) {
-  const section = document.getElementById('entries-section');
-  const settle = (applyOffset) => {
-    let frames = 0;
-    const correct = () => {
-      const delta = applyOffset();
-      if (++frames < 8 && Math.abs(delta) > 1) requestAnimationFrame(correct);
-    };
-    requestAnimationFrame(correct);
-  };
+// 定位流程进行期间忽略用户手动滚动（滚轮/触摸/按键不打断）；
+// 仅每次新的定位会递增令牌，取消上一轮尚未完成的流程
+let scrollJumpToken = 0;
 
-  if (NARROW_LAYOUT.matches) {
-    // 窄屏：在列表容器内垂直居中
-    const desired = () => Math.max(0, (section.clientHeight - target.getBoundingClientRect().height) / 2);
+// 滚动到指定条目：恒定速度滑动 100ms → 未到达则立即跳转 → 缓滑动微调并复核。
+// 懒渲染条目（content-visibility）由估算高度变为真实高度会引起偏移，需要多轮校准
+function scrollToEntry(target) {
+  const token = ++scrollJumpToken;
+  const section = document.getElementById('entries-section');
+  const narrow = NARROW_LAYOUT.matches;
+  const alive = () => token === scrollJumpToken;
+
+  // 返回「目标当前位置」与「居中期望位置」的差值：正值表示还需向下滚动
+  const measure = () => {
     const rect = target.getBoundingClientRect();
-    const sectionRect = section.getBoundingClientRect();
-    section.scrollTop += rect.top - sectionRect.top - desired();
-    settle(() => {
-      const r = target.getBoundingClientRect();
+    if (narrow) {
       const sRect = section.getBoundingClientRect();
-      const delta = r.top - sRect.top - desired();
-      if (Math.abs(delta) > 1) section.scrollTop += delta;
-      return delta;
-    });
-  } else {
-    // 桌面：在顶栏与固定页脚之间的可视区域居中
+      return rect.top - sRect.top - Math.max(0, (section.clientHeight - rect.height) / 2);
+    }
     const header = document.getElementById('top-bar');
     const footer = document.getElementById('site-footer');
     const headerH = header ? header.getBoundingClientRect().height : 0;
     const footerH = footer ? footer.getBoundingClientRect().height : 0;
-    const visibleH = window.innerHeight - headerH - footerH;
-    const desired = () => headerH + Math.max(0, (visibleH - target.getBoundingClientRect().height) / 2);
-    window.scrollBy(0, target.getBoundingClientRect().top - desired());
-    settle(() => {
-      const delta = target.getBoundingClientRect().top - desired();
-      if (Math.abs(delta) > 1) window.scrollBy(0, delta);
-      return delta;
-    });
-  }
+    const inset = headerH
+      + Math.max(0, (window.innerHeight - headerH - footerH - rect.height) / 2);
+    return rect.top - inset;
+  };
+
+  const move = (delta, smooth) => {
+    if (narrow) {
+      if (smooth) section.scrollTo({ top: section.scrollTop + delta, behavior: 'smooth' });
+      else section.scrollTop += delta;
+    } else if (smooth) {
+      window.scrollTo({ top: window.scrollY + delta, behavior: 'smooth' });
+    } else {
+      window.scrollBy(0, delta);
+    }
+  };
+
+  // 1）以恒定速度滑向估算位置，最多 300ms；计时结束仍未到达则立即跳转
+  const slowScroll = (done) => {
+    const from = narrow ? section.scrollTop : window.scrollY;
+    const distance = measure();
+    const total = Math.abs(distance);
+    if (total < 2) { done(); return; }
+    const speed = 4000; // 恒定速度：像素/秒
+    const sign = distance < 0 ? -1 : 1;
+    const startTime = performance.now();
+    const jumpToEnd = () => {
+      if (narrow) section.scrollTop = from + distance;
+      else window.scrollTo({ top: from + distance });
+    };
+    const step = (now) => {
+      if (!alive()) return;
+      const elapsed = now - startTime;
+      const traveled = Math.min(total, (speed * elapsed) / 1000);
+      if (narrow) section.scrollTop = from + sign * traveled;
+      else window.scrollTo({ top: from + sign * traveled });
+      if (traveled >= total) { done(); return; } // 已到达
+      if (elapsed >= 300) { // 超时未到达：立即跳转，再进入微调
+        jumpToEnd();
+        done();
+        return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+
+  // 2）渲染稳定后缓滑动微调，最多两轮
+  const nudge = (round) => {
+    if (!alive()) return;
+    const delta = measure();
+    if (Math.abs(delta) <= 1 || round >= 2) return;
+    move(delta, true);
+    setTimeout(() => nudge(round + 1), 450);
+  };
+
+  slowScroll(() => setTimeout(() => nudge(0), 150));
 
   target.classList.add('flash');
   setTimeout(() => target.classList.remove('flash'), 1200);
@@ -494,10 +533,11 @@ document.addEventListener('click', (e) => {
   const changeItem = e.target.closest('.change-item');
   if (changeItem) {
     const entryId = changeItem.dataset.entryId;
-    showEntriesPanel();
     const jump = () => {
       const el = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
-      if (el) scrollToEntry(el);
+      if (!el) return;
+      showEntriesPanel(); // 确认能定位后再切换窄屏左右面板
+      scrollToEntry(el);
     };
     const target = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
     if (target) {
@@ -505,7 +545,15 @@ document.addEventListener('click', (e) => {
     } else {
       // 目标条目可能因分页尚未渲染：分帧补渲染，避免阻塞主线程
       const idx = filteredEntries.findIndex(en => en.id === entryId);
-      if (idx >= 0) renderUntil(idx).then(jump);
+      if (idx >= 0) {
+        renderUntil(idx).then(jump);
+      } else {
+        // 条目被搜索/筛选排除在滚动区外，无法定位：闪红提示
+        changeItem.classList.remove('flash-error');
+        void changeItem.offsetWidth; // 强制重排以重启动画
+        changeItem.classList.add('flash-error');
+        setTimeout(() => changeItem.classList.remove('flash-error'), 1200);
+      }
     }
     return;
   }
@@ -760,13 +808,23 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// 折叠动画进行期间暂停尺寸同步：写入 :root 自定义属性会触发全量样式重算，
+// 列表内容越多越慢，因此改为动画结束后统一同步一次
+let collapseAnimating = false;
+let collapseSyncTimer = null;
+let lastPanelOffset = 0;
+let lastFooterH = 0;
+
 // 右侧面板的 sticky 偏移同步为顶部栏实际高度，避免页面滚动时面板跟随滑动
 function syncPanelStickyOffset() {
+  if (collapseAnimating) return;
   const header = document.getElementById('top-bar');
   const main = document.querySelector('main');
   if (!header || !main) return;
   const padTop = parseFloat(getComputedStyle(main).paddingTop) || 0;
   const offset = Math.ceil(header.getBoundingClientRect().height + padTop);
+  if (offset === lastPanelOffset) return;
+  lastPanelOffset = offset;
   document.documentElement.style.setProperty('--panel-sticky-top', offset + 'px');
 }
 syncPanelStickyOffset();
@@ -774,9 +832,13 @@ new ResizeObserver(syncPanelStickyOffset).observe(document.getElementById('top-b
 
 // 同步固定页脚高度，供内容底部留白与右侧面板高度计算使用
 function syncFooterHeight() {
+  if (collapseAnimating) return;
   const footer = document.getElementById('site-footer');
   if (!footer) return;
+  if (footer.classList.contains('collapsed')) return; // 折叠态高度由切换逻辑统一设置
   const h = Math.ceil(footer.getBoundingClientRect().height);
+  if (h === lastFooterH) return;
+  lastFooterH = h;
   document.documentElement.style.setProperty('--site-footer-h', h + 'px');
 }
 syncFooterHeight();
@@ -792,6 +854,17 @@ if (topBarToggle) {
     if (siteFooter) siteFooter.classList.toggle('collapsed', collapsed);
     topBarToggle.setAttribute('aria-expanded', String(!collapsed));
     topBarToggle.setAttribute('aria-label', collapsed ? '展开工具栏' : '收起工具栏');
+
+    // 动画期间不逐帧同步尺寸（避免每帧全量样式重算导致长列表卡顿），
+    // 页脚占位高度直接切到目标值，动画结束后再统一校准一次
+    collapseAnimating = true;
+    clearTimeout(collapseSyncTimer);
+    document.documentElement.style.setProperty('--site-footer-h', (collapsed ? 0 : lastFooterH) + 'px');
+    collapseSyncTimer = setTimeout(() => {
+      collapseAnimating = false;
+      syncPanelStickyOffset();
+      syncFooterHeight();
+    }, 320);
   });
 }
 

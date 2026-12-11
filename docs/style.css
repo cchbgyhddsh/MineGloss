@@ -336,6 +336,15 @@ main {
   border-color: #7cb97c;
 }
 
+/* 条目不在当前滚动区、无法定位时的红色闪烁提示 */
+.change-item.flash-error {
+  animation: change-flash-error 1.2s ease;
+}
+@keyframes change-flash-error {
+  0%, 100% { background: var(--panel-2); border-color: #d5cdbb; }
+  30% { background: rgba(207, 115, 115, 0.3); border-color: var(--danger); }
+}
+
 .change-source {
   font-weight: 700;
   font-size: 0.85rem;
@@ -664,6 +673,10 @@ mark {
   margin: 0;
 }
 
+.footer-notice-sep {
+  padding: 0 0.15rem;
+}
+
 .footer-links {
   display: flex;
   flex-wrap: wrap;
@@ -925,6 +938,13 @@ mark {
     padding-bottom: 0;
     border-top-color: transparent;
   }
+
+  /* 窄屏下版权提示分两行显示，隐藏分隔符 */
+  .footer-notice {
+    display: flex;
+    flex-direction: column;
+  }
+  .footer-notice-sep { display: none; }
 
   /* 列表区与已选改动变为左右滑动切换，强制吸附到位 */
   main {
