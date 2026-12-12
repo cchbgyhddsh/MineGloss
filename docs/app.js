@@ -28,6 +28,8 @@ const selectedSet = new Set(); // 已选译名 key
 let filteredEntries = [];     // 过滤+排序后的结果
 let refreshTimer = null;
 let currentQuery = '';
+// 搜索范围：键 / 英文原文 / 官方译名 / 社区译名，至少保留一个
+let searchScopes = new Set(['key', 'source', 'official', 'community']);
 const inputDrafts = new Map(); // entryId -> 输入框未提交的内容，重渲染后恢复
 
 // ---------- 虚拟滚动状态 ----------
@@ -63,8 +65,10 @@ function escapeHtml(s) {
   }[c]));
 }
 
-function highlight(text) {
+function highlight(text, field) {
   if (!currentQuery) return escapeHtml(text);
+  // 不在搜索范围内的字段不做高亮，保持结果与筛选范围一致
+  if (field && !searchScopes.has(field)) return escapeHtml(text);
   const safe = escapeHtml(text);
   const esc = currentQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   try {
@@ -227,6 +231,8 @@ function renderData(enUs, zhCn, communityData) {
   if (anchor) restoreAnchor(anchor);
   else resetToTop();
   updateSelectedCount();
+  // 数据刷新会重建条目 DOM，正在等待选择的候选需要重新闪烁
+  if (batchSelect && batchSelect.waiting) flashCandidates(batchSelect.entryId, batchSelect.candidates);
   updateViewAnchor();
 }
 
@@ -288,7 +294,7 @@ function communityItemHtml(entryId, c) {
   return `<div class="community-item${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
     + '<span class="check">✓</span>'
-    + `<span class="text">${highlight(c.translation)}</span>`
+    + `<span class="text">${highlight(c.translation, 'community')}</span>`
     + tagHtml
     + `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`
     + '</div>';
@@ -309,9 +315,9 @@ function buildEntry(e) {
   const draft = inputDrafts.get(e.id) || '';
   li.innerHTML = `
     <div class="entry-left">
-      <div class="key">${highlight(e.id)}</div>
-      <div class="source">${highlight(e.source)}</div>
-      <div class="official">${highlight(e.official)}</div>
+      <div class="key">${highlight(e.id, 'key')}</div>
+      <div class="source">${highlight(e.source, 'source')}</div>
+      <div class="official">${highlight(e.official, 'official')}</div>
     </div>
     <div class="entry-right">
       <div class="choices">${community.map(c => communityItemHtml(e.id, c)).join('')}</div>
@@ -331,10 +337,10 @@ function computeFilteredEntries() {
   const q = currentQuery.toLowerCase();
   if (q) {
     entries = entries.filter(e =>
-      e.id.toLowerCase().includes(q) ||
-      e.source.toLowerCase().includes(q) ||
-      e.official.toLowerCase().includes(q) ||
-      (e.community || []).some(c => c.translation.toLowerCase().includes(q))
+      (searchScopes.has('key') && e.id.toLowerCase().includes(q)) ||
+      (searchScopes.has('source') && e.source.toLowerCase().includes(q)) ||
+      (searchScopes.has('official') && e.official.toLowerCase().includes(q)) ||
+      (searchScopes.has('community') && (e.community || []).some(c => c.translation.toLowerCase().includes(q)))
     );
   }
 
@@ -359,11 +365,14 @@ function computeFilteredEntries() {
 }
 
 function applyFilters() {
+  // 列表重新过滤后批量选取的进度下标失效，先终止
+  if (batchSelect) stopBatchSelect('筛选条件已变化，批量选取已取消');
   filteredEntries = computeFilteredEntries();
   scrollJumpToken++; // 终止进行中的定位流程
   jumpInProgress = false;
   invalidatePrefix();
   resetToTop();
+  resetBackTopState();
   updateSelectedCount();
   updateViewAnchor();
 }
@@ -757,6 +766,11 @@ document.addEventListener('click', (e) => {
     const translation = item.dataset.translation;
     const key = itemKey(entryId, translation);
     if (selectedSet.has(key)) {
+      // 批量选取正停在该条目等待选择时，点选「已是当前选择」的候选视为确认，不能取消
+      if (batchSelectWaitingFor(entryId)) {
+        resumeBatchSelectAfterPick(entryId);
+        return;
+      }
       selectedSet.delete(key);
       item.classList.remove('selected');
     } else {
@@ -769,6 +783,7 @@ document.addEventListener('click', (e) => {
       item.classList.add('selected');
     }
     updateSelectedCount();
+    resumeBatchSelectAfterPick(entryId); // 批量选取正在等待该条目时，点选后自动继续
     return;
   }
 
@@ -807,6 +822,7 @@ function handleListScroll() {
     if (!jumpInProgress) updateWindow();
     updateViewAnchor();
     updateListScrollbar();
+    updateBackTopButton();
   });
 }
 
@@ -857,8 +873,7 @@ function scrollbarTarget() {
 function updateListScrollbar() {
   if (!listScrollbar || !listScrollbarThumb) return;
   const target = scrollbarTarget();
-  // 窄屏容器随列表内容滚动，用 transform 抵消滚动量，始终贴住列表可视区顶部
-  listScrollbar.style.transform = NARROW_LAYOUT.matches ? `translateY(${target.pos}px)` : '';
+  // 窄屏容器的吸顶由 CSS sticky 完成，这里只更新滑块位置，避免 JS 补偿滞后
   const trackH = Math.max(0, target.view - 16); // 上下各留 8px
   const maxScroll = Math.max(0, target.total - target.view);
   if (target.total <= target.view + 4 || trackH < 40) {
@@ -920,6 +935,9 @@ NARROW_LAYOUT.addEventListener('change', () => {
 function restoreAfterLayoutModeChange() {
   scrollJumpToken++; // 终止仍在进行的定位流程
   jumpInProgress = false;
+  resetCollapseState(); // 折叠状态只在窄屏有效，换到宽屏需清掉，否则页脚高度会被忽略
+  resetBackTopState(); // 布局切换后旧的滚动位置失效
+  updatePanelSwitchState();
   const anchorId = lastAnchorId;
   const mainEl = document.querySelector('main');
   if (mainEl) mainEl.scrollLeft = 0; // 回到条目列表面板，避免残留横向偏移
@@ -965,8 +983,104 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.getElementById('search-input').addEventListener('input', applyFilters);
-document.getElementById('sort-select').addEventListener('change', applyFilters);
-document.getElementById('filter-select').addEventListener('change', applyFilters);
+
+// ---------- JS 模拟下拉框（搜索范围多选 / 排序 / 筛选单选） ----------
+const dropdownClosers = new Map(); // root -> 关闭函数
+
+function closeDropdowns(exceptRoot = null) {
+  for (const [root, close] of dropdownClosers) {
+    if (root !== exceptRoot) close();
+  }
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!(e.target instanceof Element) || !e.target.closest('.cs, .ms')) closeDropdowns();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeDropdowns();
+});
+
+// 共用一套展开/收起与选中逻辑：.ms 为多选（复选框），.cs 为单选（互斥选项）
+function setupDropdown(root) {
+  const isMulti = root.classList.contains('ms');
+  const trigger = root.querySelector(isMulti ? '.ms-trigger' : '.cs-trigger');
+  const menu = root.querySelector(isMulti ? '.ms-menu' : '.cs-menu');
+  const valueEl = isMulti ? null : root.querySelector('.cs-value');
+  const searchInput = isMulti ? document.getElementById('search-input') : null;
+  const options = Array.from(menu.querySelectorAll('.cs-option'));
+  const boxes = isMulti ? Array.from(menu.querySelectorAll('input[type="checkbox"]')) : [];
+  const checked = new Set(boxes.filter(b => b.checked).map(b => b.value));
+
+  function renderValue() {
+    if (isMulti) {
+      // 搜索框占位文案跟随勾选的字段变化
+      const labels = boxes.filter(b => checked.has(b.value))
+        .map(b => b.closest('.ms-option').dataset.short || b.value);
+      searchInput.placeholder = `搜索：${labels.join(' / ')}`;
+      searchScopes = new Set(checked);
+      return;
+    }
+    const current = root.value;
+    const opt = options.find(o => o.dataset.value === current);
+    valueEl.textContent = opt ? opt.textContent : current;
+    for (const o of options) {
+      const on = o.dataset.value === current;
+      o.classList.toggle('selected', on);
+      o.setAttribute('aria-selected', String(on));
+    }
+  }
+
+  function setOpen(open) {
+    root.classList.toggle('open', open);
+    trigger.setAttribute('aria-expanded', String(open));
+    menu.hidden = !open;
+  }
+
+  trigger.addEventListener('click', () => {
+    const open = !root.classList.contains('open');
+    closeDropdowns(root);
+    setOpen(open);
+  });
+
+  if (isMulti) {
+    // 复选框变化后保持展开，方便连续勾选；禁止取消最后一个字段
+    menu.addEventListener('change', (e) => {
+      const box = e.target;
+      if (!box.matches('input[type="checkbox"]')) return;
+      if (!box.checked && checked.size === 1) {
+        box.checked = true;
+        menu.classList.remove('denied');
+        void menu.offsetWidth; // 重启抖动动画
+        menu.classList.add('denied');
+        return;
+      }
+      if (box.checked) checked.add(box.value);
+      else checked.delete(box.value);
+      renderValue();
+      root.dispatchEvent(new Event('change'));
+    });
+  } else {
+    root.value = root.dataset.value || '';
+    menu.addEventListener('click', (e) => {
+      const opt = e.target.closest('.cs-option');
+      if (!opt) return;
+      setOpen(false);
+      if (opt.dataset.value === root.value) return;
+      root.value = opt.dataset.value;
+      root.dataset.value = opt.dataset.value;
+      renderValue();
+      root.dispatchEvent(new Event('change'));
+    });
+  }
+
+  dropdownClosers.set(root, () => setOpen(false));
+  renderValue();
+  return root;
+}
+
+setupDropdown(document.getElementById('search-scope')).addEventListener('change', applyFilters);
+setupDropdown(document.getElementById('sort-select')).addEventListener('change', applyFilters);
+setupDropdown(document.getElementById('filter-select')).addEventListener('change', applyFilters);
 
 // 提交确认弹窗：展示当前待提交内容（列表不可点击跳转），确认返回 true
 function promptSubmitConfirm(pending) {
@@ -1062,7 +1176,7 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
     if (err.name === 'AbortError') {
       alert(`提交超时：${WORKER_BASE} 在 ${FETCH_TIMEOUT / 1000} 秒内未响应`);
     } else if (err instanceof TypeError) {
-      alert(`无法连接 Worker（${WORKER_BASE}），请检查网络后重试`);
+      alert(`无法连接，请检查网络后重试`);
     } else {
       alert(`网络错误：${err.message}`);
     }
@@ -1179,6 +1293,340 @@ document.getElementById('download-btn').addEventListener('click', async () => {
   } catch {}
 });
 
+// ---------- 右下角自动化工具：批量替换 / 批量选取 ----------
+const autoReplacePanel = document.getElementById('auto-replace-panel');
+const autoSelectPanel = document.getElementById('auto-select-panel');
+const autoFabs = document.getElementById('auto-fabs');
+const autoReplaceBtn = document.getElementById('auto-replace-btn');
+const autoSelectBtn = document.getElementById('auto-select-btn');
+const backTopBtn = document.getElementById('back-top-btn');
+const panelSwitchBtn = document.getElementById('panel-switch-btn');
+const autoReplaceFrom = document.getElementById('auto-replace-from');
+const autoReplaceTo = document.getElementById('auto-replace-to');
+const autoReplaceRun = document.getElementById('auto-replace-run');
+const autoReplaceStatus = document.getElementById('auto-replace-status');
+const autoSelectQuery = document.getElementById('auto-select-query');
+const autoSelectIgnoreBtn = document.getElementById('auto-select-ignore');
+const autoSelectRun = document.getElementById('auto-select-run');
+const autoSelectWait = document.getElementById('auto-select-wait');
+const autoSelectSkip = document.getElementById('auto-select-skip');
+const autoSelectStop = document.getElementById('auto-select-stop');
+const autoSelectStatus = document.getElementById('auto-select-status');
+
+// ---------- 回到顶部 / 回到刚才位置 ----------
+const BACK_TOP_THRESHOLD = 240; // 滚动超过该距离才显示按钮
+let backTopMode = 'top'; // 'top' 回到顶部 | 'back' 回到刚才位置
+let backTopSavedPos = 0;
+
+function currentScrollPos() {
+  return isNarrow()
+    ? document.getElementById('entries-section').scrollTop
+    : window.scrollY;
+}
+
+function setBackTopMode(mode) {
+  backTopMode = mode;
+  backTopBtn.classList.toggle('is-back', mode === 'back');
+  const label = mode === 'back' ? '回到刚才位置' : '回到顶部';
+  backTopBtn.title = label;
+  backTopBtn.setAttribute('aria-label', label);
+}
+
+function updateBackTopButton() {
+  // 窄屏滑到「已选改动」页时条目列表不在视野内，隐藏回到顶部按钮
+  if (isNarrow() && panelOnChanges()) {
+    backTopBtn.hidden = true;
+    return;
+  }
+  const pos = currentScrollPos();
+  if (backTopMode === 'back') {
+    // 回到顶部后用户再次滑动超过阈值：重置为「回到顶部」
+    if (pos > BACK_TOP_THRESHOLD) setBackTopMode('top');
+    backTopBtn.hidden = false;
+    return;
+  }
+  backTopBtn.hidden = pos <= BACK_TOP_THRESHOLD;
+}
+
+function resetBackTopState() {
+  backTopSavedPos = 0;
+  setBackTopMode('top');
+  backTopBtn.hidden = true;
+}
+
+backTopBtn.addEventListener('click', () => {
+  if (backTopMode === 'top') {
+    const pos = currentScrollPos();
+    if (pos <= 0) return;
+    backTopSavedPos = pos;
+    setBackTopMode('back');
+    backTopBtn.hidden = false;
+    resetToTop();
+    return;
+  }
+  const pos = backTopSavedPos;
+  setBackTopMode('top');
+  if (isNarrow()) document.getElementById('entries-section').scrollTop = pos;
+  else window.scrollTo(0, pos);
+  updateBackTopButton();
+});
+
+// ---------- 窄屏：译名列表 / 已选改动切换 ----------
+const mainScrollEl = document.querySelector('main');
+
+function panelOnChanges() {
+  return mainScrollEl.scrollLeft > mainScrollEl.clientWidth / 2;
+}
+
+function updatePanelSwitchState() {
+  const onChanges = panelOnChanges();
+  panelSwitchBtn.classList.toggle('is-changes', onChanges);
+  const label = onChanges ? '切换到译名列表' : '切换到已选改动';
+  panelSwitchBtn.title = label;
+  panelSwitchBtn.setAttribute('aria-label', label);
+  updateBackTopButton();
+}
+
+let panelSwitchTicking = false;
+mainScrollEl.addEventListener('scroll', () => {
+  if (panelSwitchTicking) return;
+  panelSwitchTicking = true;
+  requestAnimationFrame(() => {
+    panelSwitchTicking = false;
+    updatePanelSwitchState();
+  });
+}, { passive: true });
+
+panelSwitchBtn.addEventListener('click', () => {
+  const target = panelOnChanges() ? 0 : mainScrollEl.clientWidth;
+  mainScrollEl.scrollTo({ left: target, behavior: 'smooth' });
+});
+
+updatePanelSwitchState();
+
+// 两个悬浮窗互斥：同一时间只展开一个
+function toggleAutoPanel(name) {
+  const wasReplace = !autoReplacePanel.hidden;
+  const wasSelect = !autoSelectPanel.hidden;
+  const showReplace = name === 'replace' && autoReplacePanel.hidden;
+  const showSelect = name === 'select' && autoSelectPanel.hidden;
+  autoReplacePanel.hidden = !showReplace;
+  autoSelectPanel.hidden = !showSelect;
+  // 悬浮窗关闭时自动重置内容，下次展开是干净状态
+  if (wasReplace && !showReplace) resetAutoReplacePanel();
+  if (wasSelect && !showSelect) resetAutoSelectPanel();
+  autoReplaceBtn.classList.toggle('active', showReplace);
+  autoSelectBtn.classList.toggle('active', showSelect);
+  autoFabs.hidden = showReplace || showSelect; // 悬浮窗展开时隐藏两个入口按钮
+}
+
+function resetAutoReplacePanel() {
+  autoReplaceFrom.value = '';
+  autoReplaceTo.value = '';
+  autoReplaceStatus.classList.remove('flash');
+  setAutoStatus(autoReplaceStatus, '');
+}
+
+function resetAutoSelectPanel() {
+  if (batchSelect) stopBatchSelect(''); // 关闭时终止未完成的批量选取并清除候选闪烁
+  autoSelectQuery.value = '';
+  autoSelectIgnoreExisting = false;
+  refreshIgnoreButton();
+  autoSelectStatus.classList.remove('flash');
+  setAutoStatus(autoSelectStatus, '');
+}
+autoReplaceBtn.addEventListener('click', () => toggleAutoPanel('replace'));
+autoSelectBtn.addEventListener('click', () => toggleAutoPanel('select'));
+// 底部收起按钮：折叠整组悬浮按钮，只保留自己
+const autoFabsToggle = document.getElementById('auto-fabs-toggle');
+autoFabsToggle.addEventListener('click', () => {
+  const collapsed = autoFabs.classList.toggle('collapsed');
+  const label = collapsed ? '展开' : '收起';
+  autoFabsToggle.title = label;
+  autoFabsToggle.setAttribute('aria-label', label);
+  autoFabsToggle.setAttribute('aria-expanded', String(!collapsed));
+});
+document.querySelectorAll('.auto-panel-close').forEach(btn => {
+  btn.addEventListener('click', () => toggleAutoPanel(''));
+});
+
+// flash：流程结束时让提示信息闪一下（一次性动画，重复触发会重新播放）
+function setAutoStatus(el, text, flash = false) {
+  el.textContent = text;
+  el.hidden = !text;
+  if (!flash || !text) return;
+  el.classList.remove('flash');
+  void el.offsetWidth; // 强制重排以重启动画
+  el.classList.add('flash');
+}
+
+// 批量替换：当前列表所有「官方译名包含查找内容」的条目，把查找内容全部替换为替换内容，
+// 作为待提交译名加入（与手动填入输入框后点「确定」的结果一致，重复项静默跳过）
+autoReplaceRun.addEventListener('click', () => {
+  const from = autoReplaceFrom.value.trim();
+  const to = autoReplaceTo.value.trim();
+  if (!from) { setAutoStatus(autoReplaceStatus, '请先填写查找内容'); return; }
+  if (!to) { setAutoStatus(autoReplaceStatus, '请先填写替换内容'); return; }
+  if (from === to) { setAutoStatus(autoReplaceStatus, '查找内容与替换内容相同，无需替换'); return; }
+
+  let matched = 0;
+  let added = 0;
+  let skipped = 0;
+  for (const entry of filteredEntries) {
+    if (!entry.official || !entry.official.includes(from)) continue;
+    matched++;
+    const next = entry.official.split(from).join(to);
+    if (!next || (entry.community || []).some(c => c.translation === next)) { skipped++; continue; }
+    addPendingTranslation(entry.id, next);
+    insertPendingIntoDom(entry.id, next);
+    added++;
+  }
+  setAutoStatus(autoReplaceStatus, matched
+    ? `匹配 ${matched} 条：新增待提交 ${added} 条${skipped ? `，跳过 ${skipped} 条（已存在或结果为空）` : ''}`
+    : '当前列表没有官方译名包含该内容', true);
+});
+
+// 批量选取状态：query/idx/count 记录进度；waiting 为 true 时暂停在多个候选的条目上
+let autoSelectIgnoreExisting = false;
+let batchSelect = null;
+
+function refreshIgnoreButton() {
+  autoSelectIgnoreBtn.setAttribute('aria-pressed', String(autoSelectIgnoreExisting));
+  autoSelectIgnoreBtn.textContent = autoSelectIgnoreExisting ? '已有选择项：修改' : '已有选择项：无视';
+}
+refreshIgnoreButton();
+autoSelectIgnoreBtn.addEventListener('click', () => {
+  autoSelectIgnoreExisting = !autoSelectIgnoreExisting;
+  refreshIgnoreButton();
+});
+
+function selectedTranslationFor(entryId) {
+  const prefix = entryId + '\0';
+  for (const k of selectedSet) if (k.startsWith(prefix)) return k.slice(prefix.length);
+  return null;
+}
+
+// 与点击译名项保持同一语义：同一原文只保留一个已选项，并同步已挂载条目的 DOM
+function applyEntrySelection(entryId, translation) {
+  const prefix = entryId + '\0';
+  for (const k of Array.from(selectedSet)) if (k.startsWith(prefix)) selectedSet.delete(k);
+  selectedSet.add(itemKey(entryId, translation));
+  const entryLi = document.querySelector(`.entry[data-entry-id="${CSS.escape(entryId)}"]`);
+  if (!entryLi) return;
+  entryLi.querySelectorAll('.community-item').forEach(it => {
+    it.classList.toggle('selected', it.dataset.translation === translation);
+  });
+}
+
+function clearCandidateFlash() {
+  document.querySelectorAll('.community-item.flash-select').forEach(el => el.classList.remove('flash-select'));
+}
+
+function flashCandidates(entryId, translations) {
+  const list = document.getElementById('entries-list');
+  for (const t of translations) {
+    const el = list.querySelector(`.community-item[data-entry-id="${CSS.escape(entryId)}"][data-translation="${CSS.escape(t)}"]`);
+    if (el) el.classList.add('flash-select');
+  }
+}
+
+function stopBatchSelect(message = '') {
+  const count = batchSelect ? batchSelect.count : 0;
+  clearCandidateFlash();
+  batchSelect = null;
+  autoSelectWait.hidden = true;
+  autoSelectRun.disabled = false;
+  setAutoStatus(autoSelectStatus, message || (count ? `已停止，共选取 ${count} 条` : '已停止'), true);
+}
+
+function finishBatchSelect() {
+  const count = batchSelect ? batchSelect.count : 0;
+  batchSelect = null;
+  autoSelectWait.hidden = true;
+  autoSelectRun.disabled = false;
+  updateSelectedCount();
+  setAutoStatus(autoSelectStatus, count ? `已完成：自动选取 ${count} 条` : '当前列表没有匹配的社区译名', true);
+}
+
+// 停在有多个候选的条目上：滚动到该条目并让候选译名闪烁，等待用户点选、跳过或停止
+function pauseBatchSelect(entry, matches) {
+  batchSelect.waiting = true;
+  batchSelect.entryId = entry.id;
+  batchSelect.candidates = matches.map(c => c.translation);
+  showEntriesPanel(); // 窄屏先切回条目列表，保证用户能看到闪烁候选
+  scrollToEntry(batchSelect.idx, false);
+  flashCandidates(entry.id, batchSelect.candidates);
+  autoSelectWait.hidden = false;
+  updateSelectedCount();
+  setAutoStatus(autoSelectStatus, `等待选择：${entry.source}（${matches.length} 个候选，点击其中一项继续）`);
+}
+
+function processBatchSelect() {
+  while (batchSelect && batchSelect.idx < filteredEntries.length) {
+    const entry = filteredEntries[batchSelect.idx];
+    const matches = (entry.community || []).filter(c => c.translation.toLowerCase().includes(batchSelect.query));
+    if (!matches.length) { batchSelect.idx++; continue; }
+    if (selectedTranslationFor(entry.id) != null && !autoSelectIgnoreExisting) { batchSelect.idx++; continue; }
+    if (matches.length === 1) {
+      // 已是当前选择时不重复计数
+      if (selectedTranslationFor(entry.id) !== matches[0].translation) {
+        applyEntrySelection(entry.id, matches[0].translation);
+        batchSelect.count++;
+      }
+      batchSelect.idx++;
+      continue;
+    }
+    pauseBatchSelect(entry, matches);
+    return;
+  }
+  if (batchSelect) finishBatchSelect();
+}
+
+// 当前等待的条目已处理完（手动点选或跳过），继续向后扫描
+function advanceBatchSelect(counted) {
+  if (counted) batchSelect.count++;
+  clearCandidateFlash();
+  batchSelect.waiting = false;
+  batchSelect.entryId = null;
+  batchSelect.candidates = [];
+  batchSelect.idx++;
+  autoSelectWait.hidden = true;
+  setAutoStatus(autoSelectStatus, '');
+  processBatchSelect();
+}
+
+autoSelectRun.addEventListener('click', () => {
+  const query = autoSelectQuery.value.trim().toLowerCase();
+  if (!query) { setAutoStatus(autoSelectStatus, '请先填写匹配内容'); return; }
+  stopBatchSelect('');
+  batchSelect = { query, idx: 0, waiting: false, entryId: null, candidates: [], count: 0 };
+  autoSelectRun.disabled = true;
+  setAutoStatus(autoSelectStatus, '');
+  processBatchSelect();
+});
+
+autoSelectSkip.addEventListener('click', () => {
+  if (batchSelect && batchSelect.waiting) advanceBatchSelect();
+});
+
+autoSelectStop.addEventListener('click', () => {
+  if (batchSelect) {
+    stopBatchSelect();
+    updateSelectedCount();
+  }
+});
+
+// 批量选取是否正停在该条目上等待用户选择
+function batchSelectWaitingFor(entryId) {
+  return !!(batchSelect && batchSelect.waiting && batchSelect.entryId === entryId);
+}
+
+// 等待期间用户点选了该条目的译名：恢复批量流程
+function resumeBatchSelectAfterPick(entryId) {
+  if (!batchSelectWaitingFor(entryId)) return;
+  advanceBatchSelect(selectedTranslationFor(entryId) != null); // 用户点选成功则计入总数
+}
+
 function startRefreshTimer() {
   stopRefreshTimer();
   refreshTimer = setInterval(refreshData, REFRESH_INTERVAL);
@@ -1224,7 +1672,8 @@ function syncFooterHeight() {
   if (collapseAnimating) return;
   const footer = document.getElementById('site-footer');
   if (!footer) return;
-  if (footer.classList.contains('collapsed')) return; // 折叠态高度由切换逻辑统一设置
+  // 仅窄屏折叠态跳过（折叠高度由切换逻辑统一设置）；宽屏下即使残留 collapsed 类也要按真实高度同步
+  if (NARROW_LAYOUT.matches && footer.classList.contains('collapsed')) return;
   const h = Math.ceil(footer.getBoundingClientRect().height);
   if (h === lastFooterH) return;
   lastFooterH = h;
@@ -1256,6 +1705,23 @@ if (topBarToggle) {
       updateListScrollbar();
     }, 320);
   });
+}
+
+// 跨断点切换布局时清除折叠状态：窄屏折叠时 --site-footer-h 被置为 0，
+// 若带到宽屏会导致页脚高度被忽略（内容被页脚遮挡、右侧面板过高）
+function resetCollapseState() {
+  if (!topBar.classList.contains('collapsed') && !(siteFooter && siteFooter.classList.contains('collapsed'))) return;
+  topBar.classList.remove('collapsed');
+  if (siteFooter) siteFooter.classList.remove('collapsed');
+  if (topBarToggle) {
+    topBarToggle.setAttribute('aria-expanded', 'true');
+    topBarToggle.setAttribute('aria-label', '收起工具栏');
+  }
+  clearTimeout(collapseSyncTimer);
+  collapseAnimating = false;
+  lastFooterH = -1; // 强制重新测量并写入页脚高度
+  syncFooterHeight();
+  syncPanelStickyOffset();
 }
 
 // 加载失败提示的「重试」按钮
