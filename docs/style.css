@@ -251,8 +251,33 @@ button {
   flex-wrap: wrap;
 }
 
-.toolbar input,
-.toolbar select {
+.search-box {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 240px;
+  background: #fbf8f1;
+  border: 2px solid #c9bfa9;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
+}
+
+/* 箭头浮在输入框上、不占用文字区域；输入文字接近右侧时由渐变遮罩淡出 */
+.search-box::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2.4rem;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: linear-gradient(90deg, rgba(251, 248, 241, 0) 0%, #fbf8f1 50%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cs-trigger,
+.ms-trigger {
   color: var(--text);
   background: #fbf8f1;
   border: 2px solid #c9bfa9;
@@ -263,17 +288,171 @@ button {
   box-shadow: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
 }
 
-.toolbar input { flex: 1; min-width: 200px; }
-.toolbar input::placeholder { color: var(--text-faint); }
+/* 输入框嵌在容器内，边框与聚焦高亮统一由 .search-box 承担 */
+.toolbar-inner > .search-box > input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 0.5rem 1.1rem 0.5rem 0.65rem;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: 0.88rem;
+  font-family: inherit;
+}
+.toolbar-inner > .search-box > input::placeholder { color: var(--text-faint); }
+.search-box:focus-within {
+  border-color: #7cb97c;
+  box-shadow: 0 0 0 2px rgba(124, 185, 124, 0.28);
+}
 
-.toolbar input:focus,
-.toolbar select:focus {
+.cs-trigger:focus,
+.ms-trigger:focus {
   outline: none;
   border-color: #7cb97c;
   box-shadow: 0 0 0 2px rgba(124, 185, 124, 0.28);
 }
 
-.toolbar select { cursor: pointer; }
+/* ---------- JS 模拟下拉框 ---------- */
+.cs,
+.ms { position: relative; }
+
+.cs-trigger,
+.ms-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+/* 排序 / 筛选与搜索框同一风格：文字靠左、箭头贴右，宽度按内容留出统一留白 */
+#sort-select { min-width: 9rem; }
+#filter-select { min-width: 7rem; }
+.cs-trigger {
+  width: 100%;
+  padding: 0.5rem 0.55rem 0.5rem 0.65rem;
+}
+
+/* 搜索范围只有一个箭头：绝对定位在输入框右侧并垂直居中 */
+.search-box > .ms {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding-right: 0.3rem;
+}
+
+.ms-trigger {
+  flex: none;
+  padding: 0.2rem 0.35rem;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-dim);
+}
+.ms-trigger:focus {
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--accent-deep);
+}
+.ms-trigger:hover { color: var(--text); }
+/* 搜索范围菜单靠右展开，避免在窄屏下超出屏幕右边缘 */
+.ms .ms-menu {
+  left: auto;
+  right: 0;
+}
+
+.cs-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-caret {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--text-dim);
+  transition: transform 0.15s ease;
+}
+.cs.open .cs-caret,
+.ms.open .cs-caret { transform: rotate(180deg); }
+
+.cs-menu,
+.ms-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  min-width: 100%;
+  padding: 0.25rem;
+  background: rgba(247, 243, 235, 0.9);
+  border: 1px solid rgba(201, 191, 169, 0.45);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 14px rgba(90, 80, 60, 0.08);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+.cs-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.35rem 0.55rem;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.cs-option::before {
+  content: "✓";
+  width: 1em;
+  margin-right: 0.25rem;
+  visibility: hidden;
+}
+.cs-option:hover { background: rgba(201, 191, 169, 0.22); }
+.cs-option.selected {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+.cs-option.selected::before { visibility: visible; }
+
+.ms-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.32rem 0.5rem;
+  border-radius: 2px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ms-option:hover { background: rgba(201, 191, 169, 0.22); }
+.ms-option input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent-deep);
+  cursor: pointer;
+}
+
+/* 取消最后一个搜索范围时抖动提示：至少保留一个字段 */
+.ms-menu.denied { animation: ms-deny 0.3s ease; }
+@keyframes ms-deny {
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
 
 /* ---------- 列表 ---------- */
 main { padding: 1rem 0 0; }
@@ -745,6 +924,250 @@ mark {
   border-bottom-color: var(--accent);
 }
 
+/* ---------- 右下角自动化工具（批量替换 / 批量选取） ---------- */
+.auto-tools {
+  position: fixed;
+  right: 0.6rem;
+  /* 悬浮在固定页脚上方，页脚折叠时自动下移 */
+  bottom: calc(var(--site-footer-h, 0px) + 0.9rem);
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.auto-fabs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+}
+/* 悬浮窗展开时隐藏按钮，关闭悬浮窗后恢复 */
+.auto-fabs[hidden] { display: none; }
+
+.auto-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text-dim);
+  background: rgba(244, 239, 230, 0.55);
+  border: 1px solid rgba(201, 191, 169, 0.45);
+  border-radius: var(--radius);
+  box-shadow: 0 2px 8px rgba(90, 80, 60, 0.05);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.18s ease;
+}
+.auto-fab svg {
+  width: 15px;
+  height: 15px;
+}
+/* 同一按钮内切换图标：回到顶部 / 回到刚才位置 */
+#back-top-btn .icon-back { display: none; }
+#back-top-btn.is-back .icon-top { display: none; }
+#back-top-btn.is-back .icon-back { display: block; }
+/* 译名列表 / 已选改动：图标跟随当前滑动到的面板切换 */
+#panel-switch-btn { display: none; }
+#panel-switch-btn .icon-changes { display: none; }
+#panel-switch-btn.is-changes .icon-list { display: none; }
+#panel-switch-btn.is-changes .icon-changes { display: block; }
+.auto-fab[hidden] { display: none; }
+.auto-fab:hover {
+  color: var(--text);
+  background: rgba(252, 249, 242, 0.7);
+  border-color: rgba(160, 150, 128, 0.55);
+}
+.auto-fab:active {
+  background: rgba(236, 230, 217, 0.72);
+}
+.auto-fab.active {
+  color: var(--text);
+  background: rgba(233, 227, 212, 0.8);
+  border-color: rgba(150, 140, 118, 0.55);
+}
+
+/* 底部收起按钮：折叠时仅保留它，图标翻转为展开 */
+.auto-fab-toggle { color: var(--text-faint); }
+/* 折叠：其余按钮自上而下依次向右移出隐藏（保留占位，避免收起按钮位置跳动） */
+#auto-fabs.collapsed .auto-fab:not(#auto-fabs-toggle) {
+  transform: translateX(1.25rem);
+  opacity: 0;
+  pointer-events: none;
+}
+#auto-fabs.collapsed .auto-fab:nth-child(1) { transition-delay: 0s, 0s, 0s, 0s, 0s; }
+#auto-fabs.collapsed .auto-fab:nth-child(2) { transition-delay: 0s, 0s, 0s, 0.04s, 0.04s; }
+#auto-fabs.collapsed .auto-fab:nth-child(3) { transition-delay: 0s, 0s, 0s, 0.08s, 0.08s; }
+#auto-fabs.collapsed .auto-fab:nth-child(4) { transition-delay: 0s, 0s, 0s, 0.12s, 0.12s; }
+/* 折叠后占位区域不遮挡页面点击，仅保留收起按钮可点 */
+#auto-fabs.collapsed { pointer-events: none; }
+#auto-fabs.collapsed .auto-fab-toggle { pointer-events: auto; }
+/* 展开：其余按钮自下而上依次从右侧滑回原位 */
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(1) { transition-delay: 0s, 0s, 0s, 0.12s, 0.12s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(2) { transition-delay: 0s, 0s, 0s, 0.08s, 0.08s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(3) { transition-delay: 0s, 0s, 0s, 0.04s, 0.04s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(4) { transition-delay: 0s, 0s, 0s, 0s, 0s; }
+#auto-fabs.collapsed .auto-fab-toggle {
+  color: var(--text-dim);
+  border-color: rgba(160, 150, 128, 0.55);
+}
+.auto-fab-toggle .icon-expand { display: none; }
+#auto-fabs.collapsed .auto-fab-toggle .icon-collapse { display: none; }
+#auto-fabs.collapsed .auto-fab-toggle .icon-expand { display: block; }
+
+.auto-panel {
+  width: min(300px, calc(100vw - 2.5rem));
+  padding: 0.85rem 0.9rem 0.9rem;
+  background: rgba(247, 243, 235, 0.82);
+  border: 1px solid rgba(140, 130, 108, 0.72);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(70, 60, 45, 0.16);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+.auto-panel[hidden] { display: none; }
+
+.auto-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+}
+.auto-panel-head h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.auto-panel-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  line-height: 1;
+  font-size: 0.95rem;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid rgba(201, 191, 169, 0.55);
+  border-radius: 4px;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+.auto-panel-close:hover {
+  color: var(--text);
+  background: rgba(201, 191, 169, 0.18);
+  border-color: rgba(160, 150, 128, 0.6);
+}
+
+.auto-field {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.auto-field span { display: block; margin-bottom: 0.2rem; }
+.auto-field input {
+  width: 100%;
+  color: var(--text);
+  background: rgba(255, 253, 249, 0.55);
+  border: 1px solid rgba(201, 191, 169, 0.55);
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.55rem;
+  font-size: 0.85rem;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.auto-field input::placeholder { color: var(--text-faint); }
+.auto-field input:focus {
+  outline: none;
+  background: rgba(255, 253, 249, 0.75);
+  border-color: #7cb97c;
+  box-shadow: 0 0 0 2px rgba(124, 185, 124, 0.25);
+}
+
+.auto-run,
+.auto-toggle,
+.auto-wait button {
+  width: 100%;
+  padding: 0.42rem 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(160, 150, 128, 0.55);
+  color: var(--text-dim);
+  background: rgba(233, 227, 214, 0.55);
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+.auto-run {
+  color: var(--accent-deep);
+  background: rgba(168, 213, 168, 0.35);
+  border-color: rgba(110, 160, 110, 0.55);
+}
+.auto-run:hover,
+.auto-toggle:hover,
+.auto-wait button:hover { background: rgba(240, 235, 224, 0.7); }
+.auto-run:hover { background: rgba(168, 213, 168, 0.5); }
+.auto-run:disabled { opacity: 0.55; cursor: default; }
+
+.auto-toggle { margin-bottom: 0.5rem; }
+.auto-toggle[aria-pressed="true"] {
+  color: #7a5a20;
+  background: rgba(243, 227, 184, 0.55);
+  border-color: rgba(217, 154, 69, 0.6);
+}
+
+.auto-wait {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+}
+.auto-wait[hidden] { display: none; }
+.auto-wait #auto-select-stop { flex: 0 0 38%; }
+
+.auto-status {
+  margin: 0.55rem 0 0;
+  padding: 0.15rem 0.4rem;
+  max-height: 4.6em;
+  overflow-y: auto;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--text-dim);
+  border-radius: 4px;
+}
+/* 每次流程结束时提示信息闪一下 */
+.auto-status.flash {
+  animation: auto-status-flash 0.9s ease;
+}
+@keyframes auto-status-flash {
+  0%, 100% { background: transparent; color: var(--text-dim); }
+  25%, 60% { background: rgba(251, 232, 184, 0.75); color: #5a3d15; }
+}
+
+/* 批量选取：同一原文有多个候选时闪烁，等待用户点选 */
+.community-item.flash-select {
+  animation: flash-select 0.9s ease-in-out infinite;
+}
+@keyframes flash-select {
+  0%, 100% {
+    background: var(--panel-2);
+    border-color: #d5cdbb;
+    box-shadow:
+      inset -2px -2px 0 rgba(120, 100, 70, 0.06),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.6);
+  }
+  50% {
+    background: #fbe8b8;
+    border-color: #d99a45;
+    box-shadow: 0 0 0 2px rgba(217, 154, 69, 0.35);
+  }
+}
+
 /* ---------- 下载弹窗 ---------- */
 .modal-overlay {
   position: fixed;
@@ -982,17 +1405,34 @@ mark {
     overflow: hidden;
     min-height: 0;
   }
-  .toolbar input,
-  .toolbar select {
+  /* 下拉菜单展开时需要溢出显示，否则会被折叠动画的 overflow: hidden 裁掉 */
+  .toolbar-inner:has(.cs.open),
+  .toolbar-inner:has(.ms.open) { overflow: visible; }
+  #top-bar.collapsed .toolbar-inner { overflow: hidden; }
+  .toolbar-inner > .search-box > input {
+    padding: 0.32rem 0.95rem 0.32rem 0.5rem;
+    font-size: 0.8rem;
+  }
+  .cs-trigger {
     padding: 0.32rem 0.5rem;
     font-size: 0.8rem;
   }
-  .toolbar input {
+  .ms-trigger { padding: 0.15rem 0.3rem; }
+  .search-box::after { width: 2rem; }
+  .search-box {
     grid-column: 1 / -1;
     width: 100%;
     min-width: 0;
   }
-  .toolbar select { min-width: 0; }
+  .cs { min-width: 0; }
+  #sort-select,
+  #filter-select { min-width: 0; }
+  .cs-trigger { width: 100%; }
+  /* 窄屏下第二列的下拉菜单右对齐，避免超出屏幕 */
+  .toolbar-inner > .cs:last-child .cs-menu {
+    left: auto;
+    right: 0;
+  }
 
   /* 折叠动画：顶栏下面三行与页脚一起平滑收起 */
   #top-bar.collapsed .top-actions,
@@ -1058,7 +1498,8 @@ mark {
   #entries-section {
     /* 滑动面板铺满，左右间距转移到内容上；下边距与已选改动框保持一致 */
     position: relative;
-    padding: 1rem 1.25rem;
+    /* 顶部间距交给列表自身，保证滚动条的 sticky 起点正好在滚动区顶部 */
+    padding: 0 1.25rem 1rem;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-y: contain;
@@ -1067,19 +1508,26 @@ mark {
     scrollbar-gutter: auto;
   }
 
-  /* 窄屏自制滚动条：绝对定位在列表区内，JS 用 transform 抵消滚动，始终贴住可视区顶部 */
+  /* 列表顶部间距（原由 #entries-section 的 padding-top 承担） */
+  #entries-list {
+    padding-top: 1rem;
+  }
+
+  /* 窄屏自制滚动条：sticky 吸附在列表滚动区顶部，跟随滚动交给浏览器原生处理。
+     之前用 JS 逐帧 translateY 抵消滚动量，快速滑动时补偿滞后会让整条滚动条跟着内容一起移动 */
   .list-scrollbar {
-    position: absolute;
+    position: sticky;
     top: 0;
-    right: 3px;
+    right: auto;
     bottom: auto;
+    width: 0;
     height: 0;
-    margin: 0;
+    margin: 0 -1.25rem 0 auto;
     z-index: 30;
   }
-  /* 容器已贴到列表区右边缘，滑块直接对齐容器，位于屏幕最右侧 */
+  /* 容器右边缘已贴到屏幕右侧，滑块留 3px 间距 */
   .list-scrollbar-thumb {
-    right: 0;
+    right: 3px;
   }
 
   #changes-panel {
@@ -1129,4 +1577,13 @@ mark {
   .community-item { width: 100%; }
 
   #download-btn, #submit-all-btn { padding: 0.32rem 0.62rem; font-size: 0.78rem; }
+
+  /* 右下角自动化工具：贴屏幕右下角，同样悬浮在页脚上方 */
+  .auto-tools {
+    right: 0.9rem;
+    bottom: calc(var(--site-footer-h, 0px) + 0.75rem);
+  }
+  .auto-panel { width: min(280px, calc(100vw - 1.8rem)); }
+  /* 译名列表 / 已选改动切换按钮仅窄屏显示 */
+  #panel-switch-btn { display: inline-flex; }
 }
