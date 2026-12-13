@@ -1770,10 +1770,14 @@ syncFooterHeight();
 new ResizeObserver(syncFooterHeight).observe(document.getElementById('site-footer'));
 
 // ---------- 移动端软键盘：固定页脚与悬浮按钮保持不动 ----------
-// 软键盘弹出时，部分浏览器会把 fixed 元素抬到键盘上方；
-// 这里用 visualViewport 计算键盘遮挡高度，把两者压回布局视口底部
+// 软键盘弹出时浏览器表现不一致：有的把 fixed 元素抬到键盘上方，
+// 有的直接压缩布局视口（此时 window.innerHeight 会跟着变小）。
+// 因此以「键盘未弹出时的视口高度」为基准，用 visualViewport 计算被键盘遮挡的高度，
+// 把页脚与悬浮按钮向下压回布局视口底部（隐藏在键盘之下），避免跟随键盘上浮。
 const visualViewport = window.visualViewport;
 let keyboardInset = -1;
+// 键盘未弹出时的可视高度基准，键盘弹出后不再更新，用于计算遮挡高度
+let viewportBaseline = window.innerHeight;
 
 function isEditableFocused() {
   const el = document.activeElement;
@@ -1782,11 +1786,18 @@ function isEditableFocused() {
 
 function syncKeyboardInset() {
   if (!visualViewport) return;
-  // 仅在输入控件聚焦且未缩放时计算，避免地址栏收起或双指缩放造成误判
-  const inset = isEditableFocused() && visualViewport.scale <= 1.01
-    ? Math.max(0, Math.round(window.innerHeight - visualViewport.height - visualViewport.offsetTop))
-    : 0;
-  const next = inset > 80 ? inset : 0;
+  const visible = visualViewport.height + visualViewport.offsetTop;
+  // 仅在输入控件聚焦且未缩放时按键盘处理，避免地址栏收起或双指缩放造成误判
+  const keyboardOpen = isEditableFocused() && visualViewport.scale <= 1.01;
+  let next = 0;
+  if (keyboardOpen) {
+    next = Math.round(viewportBaseline - visible);
+    // 小于 80px 视为地址栏等轻微变化，不当成键盘遮挡
+    if (next < 80) next = 0;
+  } else {
+    // 键盘未弹出时刷新基准，兼容旋转、缩放与地址栏收起
+    viewportBaseline = Math.max(window.innerHeight, visible);
+  }
   if (next === keyboardInset) return;
   keyboardInset = next;
   document.documentElement.style.setProperty('--keyboard-inset', next + 'px');
@@ -1795,6 +1806,7 @@ function syncKeyboardInset() {
 if (visualViewport) {
   visualViewport.addEventListener('resize', syncKeyboardInset);
   visualViewport.addEventListener('scroll', syncKeyboardInset);
+  window.addEventListener('resize', syncKeyboardInset);
   document.addEventListener('focusin', syncKeyboardInset);
   document.addEventListener('focusout', () => setTimeout(syncKeyboardInset, 60));
   syncKeyboardInset();

@@ -1585,6 +1585,14 @@ mark {
   }
   .footer-notice-sep { display: none; }
 
+  /* 窄屏下友链保持单行，不再换行：收紧间距与字号避免溢出 */
+  .footer-links {
+    flex-wrap: nowrap;
+    gap: 0.25rem 0.55rem;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+
   /* 列表区与已选改动变为左右滑动切换，强制吸附到位 */
   main {
     flex: 1 1 auto;
