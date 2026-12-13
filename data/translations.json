@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "updated_at": "2026-12-13T13:04:27.141Z",
+  "version": 5,
+  "updated_at": "2026-12-13T14:08:00.918Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -143,66 +143,105 @@
     "entity.minecraft.creaking": [
       {
         "translation": "响木人"
+      },
+      {
+        "translation": "诡响树偶"
       }
     ],
     "entity.minecraft.creaking_transient": [
       {
         "translation": "响木人"
+      },
+      {
+        "translation": "诡响树偶"
       }
     ],
     "item.minecraft.creaking_spawn_egg": [
       {
         "translation": "响木人刷怪蛋"
+      },
+      {
+        "translation": "诡响树偶刷怪蛋"
       }
     ],
     "subtitles.entity.creaking.activate": [
       {
         "translation": "响木人：注视"
+      },
+      {
+        "translation": "诡响树偶：注视"
       }
     ],
     "subtitles.entity.creaking.ambient": [
       {
         "translation": "响木人：嘎吱作响"
+      },
+      {
+        "translation": "诡响树偶：嘎吱作响"
       }
     ],
     "subtitles.entity.creaking.attack": [
       {
         "translation": "响木人：攻击"
+      },
+      {
+        "translation": "诡响树偶：攻击"
       }
     ],
     "subtitles.entity.creaking.deactivate": [
       {
         "translation": "响木人：静息"
+      },
+      {
+        "translation": "诡响树偶：静息"
       }
     ],
     "subtitles.entity.creaking.death": [
       {
         "translation": "响木人：碎裂"
+      },
+      {
+        "translation": "诡响树偶：碎裂"
       }
     ],
     "subtitles.entity.creaking.freeze": [
       {
         "translation": "响木人：驻足"
+      },
+      {
+        "translation": "诡响树偶：驻足"
       }
     ],
     "subtitles.entity.creaking.spawn": [
       {
         "translation": "响木人：显现"
+      },
+      {
+        "translation": "诡响树偶：显现"
       }
     ],
     "subtitles.entity.creaking.sway": [
       {
         "translation": "响木人：被击打"
+      },
+      {
+        "translation": "诡响树偶：被击打"
       }
     ],
     "subtitles.entity.creaking.twitch": [
       {
         "translation": "响木人：抽搐"
+      },
+      {
+        "translation": "诡响树偶：抽搐"
       }
     ],
     "subtitles.entity.creaking.unfreeze": [
       {
         "translation": "响木人：移动"
+      },
+      {
+        "translation": "诡响树偶：移动"
       }
     ],
     "entity.minecraft.happy_ghast": [
@@ -216,6 +255,9 @@
       },
       {
         "translation": "在潜声感测体或监守者周围潜行以防被它们探测到"
+      },
+      {
+        "translation": "在幽匿感测体或循声守卫周围潜行以防被它们探测到"
       }
     ],
     "advancements.adventure.kill_mob_near_sculk_catalyst.description": [
@@ -280,6 +322,9 @@
       },
       {
         "translation": "控制监守者或潜声尖啸体给予的黑暗脉动效果程度。"
+      },
+      {
+        "translation": "控制循声守卫或幽匿尖啸体给予的黑暗脉动效果程度。"
       }
     ],
     "subtitles.block.sculk_catalyst.bloom": [
@@ -328,6 +373,674 @@
       },
       {
         "translation": "潜声块：蔓延"
+      }
+    ],
+    "advancements.adventure.blowback.description": [
+      {
+        "translation": "反弹凛风人的风弹来击杀凛风人"
+      }
+    ],
+    "advancements.husbandry.axolotl_in_a_bucket.description": [
+      {
+        "translation": "用铁桶捕获一只蝾螈"
+      }
+    ],
+    "advancements.husbandry.kill_axolotl_target.description": [
+      {
+        "translation": "与蝾螈并肩作战并赢得胜利"
+      }
+    ],
+    "entity.minecraft.axolotl": [
+      {
+        "translation": "蝾螈"
+      }
+    ],
+    "entity.minecraft.breeze": [
+      {
+        "translation": "凛风人"
+      }
+    ],
+    "entity.minecraft.camel_husk": [
+      {
+        "translation": "尸驼"
+      }
+    ],
+    "item.minecraft.axolotl_bucket": [
+      {
+        "translation": "蝾螈桶"
+      }
+    ],
+    "item.minecraft.axolotl_spawn_egg": [
+      {
+        "translation": "蝾螈刷怪蛋"
+      }
+    ],
+    "item.minecraft.breeze_spawn_egg": [
+      {
+        "translation": "凛风人刷怪蛋"
+      }
+    ],
+    "item.minecraft.camel_husk_spawn_egg": [
+      {
+        "translation": "尸驼刷怪蛋"
+      }
+    ],
+    "subtitles.entity.axolotl.attack": [
+      {
+        "translation": "蝾螈：攻击"
+      }
+    ],
+    "subtitles.entity.axolotl.death": [
+      {
+        "translation": "蝾螈：死亡"
+      }
+    ],
+    "subtitles.entity.axolotl.hurt": [
+      {
+        "translation": "蝾螈：受伤"
+      }
+    ],
+    "subtitles.entity.axolotl.idle_air": [
+      {
+        "translation": "蝾螈：啾啾"
+      }
+    ],
+    "subtitles.entity.axolotl.idle_water": [
+      {
+        "translation": "蝾螈：啾啾"
+      }
+    ],
+    "subtitles.entity.axolotl.splash": [
+      {
+        "translation": "蝾螈：溅起水花"
+      }
+    ],
+    "subtitles.entity.axolotl.swim": [
+      {
+        "translation": "蝾螈：游泳"
+      }
+    ],
+    "subtitles.entity.breeze.charge": [
+      {
+        "translation": "凛风人：蓄力"
+      }
+    ],
+    "subtitles.entity.breeze.death": [
+      {
+        "translation": "凛风人：死亡"
+      }
+    ],
+    "subtitles.entity.breeze.deflect": [
+      {
+        "translation": "凛风人：反弹"
+      }
+    ],
+    "subtitles.entity.breeze.hurt": [
+      {
+        "translation": "凛风人：受伤"
+      }
+    ],
+    "subtitles.entity.breeze.idle_air": [
+      {
+        "translation": "凛风人：飞行"
+      }
+    ],
+    "subtitles.entity.breeze.idle_ground": [
+      {
+        "translation": "凛风人：呼啸"
+      }
+    ],
+    "subtitles.entity.breeze.inhale": [
+      {
+        "translation": "凛风人：吸气"
+      }
+    ],
+    "subtitles.entity.breeze.jump": [
+      {
+        "translation": "凛风人：跳跃"
+      }
+    ],
+    "subtitles.entity.breeze.land": [
+      {
+        "translation": "凛风人：着陆"
+      }
+    ],
+    "subtitles.entity.breeze.shoot": [
+      {
+        "translation": "凛风人：射击"
+      }
+    ],
+    "subtitles.entity.breeze.slide": [
+      {
+        "translation": "凛风人：滑行"
+      }
+    ],
+    "subtitles.entity.breeze.whirl": [
+      {
+        "translation": "凛风人：旋转"
+      }
+    ],
+    "subtitles.entity.camel_husk.ambient": [
+      {
+        "translation": "尸驼：咕哝"
+      }
+    ],
+    "subtitles.entity.camel_husk.dash": [
+      {
+        "translation": "尸驼：冲刺"
+      }
+    ],
+    "subtitles.entity.camel_husk.dash_ready": [
+      {
+        "translation": "尸驼：恢复体力"
+      }
+    ],
+    "subtitles.entity.camel_husk.death": [
+      {
+        "translation": "尸驼：死亡"
+      }
+    ],
+    "subtitles.entity.camel_husk.eat": [
+      {
+        "translation": "尸驼：进食"
+      }
+    ],
+    "subtitles.entity.camel_husk.hurt": [
+      {
+        "translation": "尸驼：受伤"
+      }
+    ],
+    "subtitles.entity.camel_husk.sit": [
+      {
+        "translation": "尸驼：坐下"
+      }
+    ],
+    "subtitles.entity.camel_husk.stand": [
+      {
+        "translation": "尸驼：站起"
+      }
+    ],
+    "subtitles.item.bucket.fill_axolotl": [
+      {
+        "translation": "蝾螈：被装起"
+      }
+    ],
+    "advancements.husbandry.netherite_hoe.description": [
+      {
+        "translation": "用狱金锭升级一把锄，然后重新考虑你的人生抉择"
+      }
+    ],
+    "advancements.nether.netherite_armor.description": [
+      {
+        "translation": "获得一整套狱金盔甲"
+      }
+    ],
+    "block.minecraft.netherite_block": [
+      {
+        "translation": "狱金块"
+      }
+    ],
+    "item.minecraft.happy_ghast_spawn_egg": [
+      {
+        "translation": "乐魂刷怪蛋"
+      }
+    ],
+    "item.minecraft.netherite_axe": [
+      {
+        "translation": "狱金斧"
+      }
+    ],
+    "item.minecraft.netherite_boots": [
+      {
+        "translation": "狱金靴子"
+      }
+    ],
+    "item.minecraft.netherite_chestplate": [
+      {
+        "translation": "狱金胸甲"
+      }
+    ],
+    "item.minecraft.netherite_helmet": [
+      {
+        "translation": "狱金头盔"
+      }
+    ],
+    "item.minecraft.netherite_hoe": [
+      {
+        "translation": "狱金锄"
+      }
+    ],
+    "item.minecraft.netherite_horse_armor": [
+      {
+        "translation": "狱金马铠"
+      }
+    ],
+    "item.minecraft.netherite_ingot": [
+      {
+        "translation": "狱金锭"
+      }
+    ],
+    "item.minecraft.netherite_leggings": [
+      {
+        "translation": "狱金护腿"
+      }
+    ],
+    "item.minecraft.netherite_nautilus_armor": [
+      {
+        "translation": "狱金鹦鹉螺铠"
+      }
+    ],
+    "item.minecraft.netherite_pickaxe": [
+      {
+        "translation": "狱金镐"
+      }
+    ],
+    "item.minecraft.netherite_scrap": [
+      {
+        "translation": "狱金碎片"
+      }
+    ],
+    "item.minecraft.netherite_shovel": [
+      {
+        "translation": "狱金锹"
+      }
+    ],
+    "item.minecraft.netherite_spear": [
+      {
+        "translation": "狱金矛"
+      }
+    ],
+    "item.minecraft.netherite_sword": [
+      {
+        "translation": "狱金剑"
+      }
+    ],
+    "item.minecraft.netherite_upgrade_smithing_template.new": [
+      {
+        "translation": "狱金升级"
+      }
+    ],
+    "item.minecraft.smithing_template.netherite_upgrade.additions_slot_description": [
+      {
+        "translation": "放入狱金锭"
+      }
+    ],
+    "item.minecraft.smithing_template.netherite_upgrade.ingredients": [
+      {
+        "translation": "狱金锭"
+      }
+    ],
+    "stat.minecraft.happy_ghast_one_cm": [
+      {
+        "translation": "骑乐魂移动距离"
+      }
+    ],
+    "subtitles.entity.happy_ghast.ambient": [
+      {
+        "translation": "乐魂：哼唱"
+      }
+    ],
+    "subtitles.entity.happy_ghast.death": [
+      {
+        "translation": "乐魂：死亡"
+      }
+    ],
+    "subtitles.entity.happy_ghast.harness_goggles_down": [
+      {
+        "translation": "乐魂：就绪"
+      }
+    ],
+    "subtitles.entity.happy_ghast.harness_goggles_up": [
+      {
+        "translation": "乐魂：停下"
+      }
+    ],
+    "subtitles.entity.happy_ghast.hurt": [
+      {
+        "translation": "乐魂：受伤"
+      }
+    ],
+    "subtitles.item.armor.equip_netherite": [
+      {
+        "translation": "狱金盔甲：铿锵"
+      }
+    ],
+    "trim_material.minecraft.netherite": [
+      {
+        "translation": "狱金质"
+      }
+    ],
+    "upgrade.minecraft.netherite_upgrade": [
+      {
+        "translation": "狱金升级"
+      }
+    ],
+    "block.minecraft.bricks": [
+      {
+        "translation": "砌制红砖"
+      }
+    ],
+    "block.minecraft.chiseled_nether_bricks": [
+      {
+        "translation": "雕纹砌制下界砖"
+      }
+    ],
+    "block.minecraft.chiseled_resin_bricks": [
+      {
+        "translation": "雕纹砌制树脂砖"
+      }
+    ],
+    "block.minecraft.cracked_nether_bricks": [
+      {
+        "translation": "裂纹砌制下界砖"
+      }
+    ],
+    "block.minecraft.nether_bricks": [
+      {
+        "translation": "砌制下界砖"
+      }
+    ],
+    "block.minecraft.red_nether_brick_slab": [
+      {
+        "translation": "赤红下界砖台阶"
+      }
+    ],
+    "block.minecraft.red_nether_brick_stairs": [
+      {
+        "translation": "赤红下界砖楼梯"
+      }
+    ],
+    "block.minecraft.red_nether_brick_wall": [
+      {
+        "translation": "赤红下界砖墙"
+      }
+    ],
+    "block.minecraft.red_nether_bricks": [
+      {
+        "translation": "红色砌制下界砖"
+      },
+      {
+        "translation": "赤红下界砖块"
+      }
+    ],
+    "block.minecraft.resin_bricks": [
+      {
+        "translation": "砌制树脂砖"
+      }
+    ],
+    "advancements.adventure.read_power_from_chiseled_bookshelf.description": [
+      {
+        "translation": "使用红石比较器获取书橱的信号强度"
+      }
+    ],
+    "block.minecraft.acacia_shelf": [
+      {
+        "translation": "金合欢木置物架"
+      }
+    ],
+    "block.minecraft.bamboo_shelf": [
+      {
+        "translation": "竹置物架"
+      }
+    ],
+    "block.minecraft.birch_shelf": [
+      {
+        "translation": "白桦木置物架"
+      }
+    ],
+    "block.minecraft.cherry_shelf": [
+      {
+        "translation": "樱花木置物架"
+      }
+    ],
+    "block.minecraft.chiseled_bookshelf": [
+      {
+        "translation": "书橱"
+      }
+    ],
+    "block.minecraft.crimson_shelf": [
+      {
+        "translation": "绯红木置物架"
+      }
+    ],
+    "block.minecraft.dark_oak_shelf": [
+      {
+        "translation": "深色橡木置物架"
+      }
+    ],
+    "block.minecraft.jungle_shelf": [
+      {
+        "translation": "丛林木置物架"
+      }
+    ],
+    "block.minecraft.mangrove_shelf": [
+      {
+        "translation": "红树木置物架"
+      }
+    ],
+    "block.minecraft.oak_shelf": [
+      {
+        "translation": "橡木置物架"
+      }
+    ],
+    "block.minecraft.pale_oak_shelf": [
+      {
+        "translation": "苍白橡木置物架"
+      }
+    ],
+    "block.minecraft.spruce_shelf": [
+      {
+        "translation": "云杉木置物架"
+      }
+    ],
+    "block.minecraft.warped_shelf": [
+      {
+        "translation": "诡异木置物架"
+      }
+    ],
+    "effect.minecraft.weaving": [
+      {
+        "translation": "丝行"
+      }
+    ],
+    "item.minecraft.lingering_potion.effect.weaving": [
+      {
+        "translation": "滞留型丝行药水"
+      }
+    ],
+    "item.minecraft.potion.effect.weaving": [
+      {
+        "translation": "丝行药水"
+      }
+    ],
+    "item.minecraft.splash_potion.effect.weaving": [
+      {
+        "translation": "喷溅型丝行药水"
+      }
+    ],
+    "item.minecraft.tipped_arrow.effect.weaving": [
+      {
+        "translation": "丝行之箭"
+      }
+    ],
+    "subtitles.block.shelf.activate": [
+      {
+        "translation": "置物架：激活"
+      }
+    ],
+    "subtitles.block.shelf.deactivate": [
+      {
+        "translation": "置物架：取消激活"
+      }
+    ],
+    "entity.minecraft.bogged": [
+      {
+        "translation": "陷淤者"
+      }
+    ],
+    "entity.minecraft.stray": [
+      {
+        "translation": "流髑"
+      }
+    ],
+    "entity.minecraft.warden": [
+      {
+        "translation": "循声守卫"
+      }
+    ],
+    "gamerule.doWardenSpawning": [
+      {
+        "translation": "生成循声守卫"
+      }
+    ],
+    "item.minecraft.bogged_spawn_egg": [
+      {
+        "translation": "陷淤者刷怪蛋"
+      }
+    ],
+    "item.minecraft.stray_spawn_egg": [
+      {
+        "translation": "流髑刷怪蛋"
+      }
+    ],
+    "item.minecraft.warden_spawn_egg": [
+      {
+        "translation": "循声守卫刷怪蛋"
+      }
+    ],
+    "subtitles.entity.bogged.ambient": [
+      {
+        "translation": "陷淤者：咯咯声"
+      }
+    ],
+    "subtitles.entity.bogged.death": [
+      {
+        "translation": "陷淤者：死亡"
+      }
+    ],
+    "subtitles.entity.bogged.hurt": [
+      {
+        "translation": "陷淤者：受伤"
+      }
+    ],
+    "subtitles.entity.skeleton.converted_to_stray": [
+      {
+        "translation": "骷髅：转化为流髑"
+      }
+    ],
+    "subtitles.entity.stray.ambient": [
+      {
+        "translation": "流髑：咯咯声"
+      }
+    ],
+    "subtitles.entity.stray.death": [
+      {
+        "translation": "流髑：死亡"
+      }
+    ],
+    "subtitles.entity.stray.hurt": [
+      {
+        "translation": "流髑：受伤"
+      }
+    ],
+    "subtitles.entity.warden.agitated": [
+      {
+        "translation": "循声守卫：愤怒地呻吟"
+      }
+    ],
+    "subtitles.entity.warden.ambient": [
+      {
+        "translation": "循声守卫：呻吟"
+      }
+    ],
+    "subtitles.entity.warden.angry": [
+      {
+        "translation": "循声守卫：狂怒"
+      }
+    ],
+    "subtitles.entity.warden.attack_impact": [
+      {
+        "translation": "循声守卫：击中"
+      }
+    ],
+    "subtitles.entity.warden.death": [
+      {
+        "translation": "循声守卫：死亡"
+      }
+    ],
+    "subtitles.entity.warden.dig": [
+      {
+        "translation": "循声守卫：掘地"
+      }
+    ],
+    "subtitles.entity.warden.emerge": [
+      {
+        "translation": "循声守卫：现身"
+      }
+    ],
+    "subtitles.entity.warden.heartbeat": [
+      {
+        "translation": "循声守卫：心跳声"
+      }
+    ],
+    "subtitles.entity.warden.hurt": [
+      {
+        "translation": "循声守卫：受伤"
+      }
+    ],
+    "subtitles.entity.warden.listening": [
+      {
+        "translation": "循声守卫：察觉到某物"
+      }
+    ],
+    "subtitles.entity.warden.listening_angry": [
+      {
+        "translation": "循声守卫：愤怒地察觉到某物"
+      }
+    ],
+    "subtitles.entity.warden.nearby_close": [
+      {
+        "translation": "循声守卫：接近"
+      }
+    ],
+    "subtitles.entity.warden.nearby_closer": [
+      {
+        "translation": "循声守卫：逼近"
+      }
+    ],
+    "subtitles.entity.warden.nearby_closest": [
+      {
+        "translation": "循声守卫：迫近"
+      }
+    ],
+    "subtitles.entity.warden.roar": [
+      {
+        "translation": "循声守卫：咆哮"
+      }
+    ],
+    "subtitles.entity.warden.sniff": [
+      {
+        "translation": "循声守卫：嗅闻"
+      }
+    ],
+    "subtitles.entity.warden.sonic_boom": [
+      {
+        "translation": "循声守卫：发射音波"
+      }
+    ],
+    "subtitles.entity.warden.sonic_charge": [
+      {
+        "translation": "循声守卫：蓄力"
+      }
+    ],
+    "subtitles.entity.warden.step": [
+      {
+        "translation": "循声守卫：脚步声"
+      }
+    ],
+    "subtitles.entity.warden.tendril_clicks": [
+      {
+        "translation": "循声守卫：卷须颤动"
       }
     ]
   }
