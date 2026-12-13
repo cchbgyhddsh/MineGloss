@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "updated_at": "2026-12-13T14:30:59.415Z",
+  "version": 7,
+  "updated_at": "2026-12-13T16:40:44.300Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -1211,6 +1211,215 @@
     "subtitles.block.potent_sulfur.geyser_eruption": [
       {
         "translation": "硫磺涌泉：喷涌"
+      }
+    ],
+    "advancements.husbandry.wax_on.description": [
+      {
+        "translation": "将蜂蜡涂到铜质方块上！"
+      }
+    ],
+    "block.minecraft.chiseled_cinnabar": [
+      {
+        "translation": "雕纹辰砂"
+      }
+    ],
+    "block.minecraft.cinnabar": [
+      {
+        "translation": "辰砂"
+      }
+    ],
+    "block.minecraft.cinnabar_brick_slab": [
+      {
+        "translation": "辰砂砖台阶"
+      }
+    ],
+    "block.minecraft.cinnabar_brick_stairs": [
+      {
+        "translation": "辰砂砖楼梯"
+      }
+    ],
+    "block.minecraft.cinnabar_brick_wall": [
+      {
+        "translation": "辰砂砖墙"
+      }
+    ],
+    "block.minecraft.cinnabar_bricks": [
+      {
+        "translation": "辰砂砖"
+      }
+    ],
+    "block.minecraft.cinnabar_slab": [
+      {
+        "translation": "辰砂台阶"
+      }
+    ],
+    "block.minecraft.cinnabar_stairs": [
+      {
+        "translation": "辰砂楼梯"
+      }
+    ],
+    "block.minecraft.cinnabar_wall": [
+      {
+        "translation": "辰砂墙"
+      }
+    ],
+    "block.minecraft.honeycomb_block": [
+      {
+        "translation": "蜂蜡块"
+      }
+    ],
+    "item.minecraft.honeycomb": [
+      {
+        "translation": "蜂蜡"
+      }
+    ],
+    "advancements.husbandry.place_dried_ghast_in_water.description": [
+      {
+        "translation": "将魂干方块放在水中"
+      }
+    ],
+    "block.minecraft.dried_ghast": [
+      {
+        "translation": "魂干"
+      }
+    ],
+    "subtitles.block.dried_ghast.ambient_water": [
+      {
+        "translation": "魂干：补水"
+      }
+    ],
+    "subtitles.block.dried_ghast.place_in_water": [
+      {
+        "translation": "魂干：浸泡"
+      }
+    ],
+    "subtitles.block.dried_ghast.transition": [
+      {
+        "translation": "魂干：恢复"
+      }
+    ],
+    "subtitles.entity.ghastling.ambient": [
+      {
+        "translation": "小善魂：咕咕"
+      }
+    ],
+    "subtitles.entity.ghastling.death": [
+      {
+        "translation": "小善魂：死亡"
+      }
+    ],
+    "subtitles.entity.ghastling.hurt": [
+      {
+        "translation": "小善魂：受伤"
+      }
+    ],
+    "subtitles.entity.ghastling.spawn": [
+      {
+        "translation": "小善魂：出现"
+      }
+    ],
+    "advancements.husbandry.silk_touch_nest.description": [
+      {
+        "translation": "用丝绸之触移动住着3只蜜蜂的蜂巢或蜂箱"
+      }
+    ],
+    "enchantment.minecraft.silk_touch": [
+      {
+        "translation": "丝绸之触"
+      }
+    ],
+    "block.minecraft.polished_cinnabar": [
+      {
+        "translation": "磨制辰砂"
+      }
+    ],
+    "block.minecraft.polished_cinnabar_slab": [
+      {
+        "translation": "磨制辰砂台阶"
+      }
+    ],
+    "block.minecraft.polished_cinnabar_stairs": [
+      {
+        "translation": "磨制辰砂楼梯"
+      }
+    ],
+    "block.minecraft.polished_cinnabar_wall": [
+      {
+        "translation": "磨制辰砂墙"
+      }
+    ],
+    "block.minecraft.bamboo_mosaic": [
+      {
+        "translation": "竹篾"
+      },
+      {
+        "translation": "竹锦"
+      }
+    ],
+    "block.minecraft.bamboo_mosaic_slab": [
+      {
+        "translation": "竹篾台阶"
+      },
+      {
+        "translation": "竹锦台阶"
+      }
+    ],
+    "block.minecraft.bamboo_mosaic_stairs": [
+      {
+        "translation": "竹篾楼梯"
+      },
+      {
+        "translation": "竹锦楼梯"
+      }
+    ],
+    "entity.minecraft.pufferfish": [
+      {
+        "translation": "河鲀"
+      }
+    ],
+    "item.minecraft.pufferfish": [
+      {
+        "translation": "河鲀"
+      }
+    ],
+    "item.minecraft.pufferfish_bucket": [
+      {
+        "translation": "河鲀桶"
+      }
+    ],
+    "item.minecraft.pufferfish_spawn_egg": [
+      {
+        "translation": "河鲀刷怪蛋"
+      }
+    ],
+    "subtitles.entity.puffer_fish.blow_out": [
+      {
+        "translation": "河鲀：收缩"
+      }
+    ],
+    "subtitles.entity.puffer_fish.blow_up": [
+      {
+        "translation": "河鲀：膨胀"
+      }
+    ],
+    "subtitles.entity.puffer_fish.death": [
+      {
+        "translation": "河鲀：死亡"
+      }
+    ],
+    "subtitles.entity.puffer_fish.flop": [
+      {
+        "translation": "河鲀：扑腾"
+      }
+    ],
+    "subtitles.entity.puffer_fish.hurt": [
+      {
+        "translation": "河鲀：受伤"
+      }
+    ],
+    "subtitles.entity.puffer_fish.sting": [
+      {
+        "translation": "河鲀：刺蛰"
       }
     ]
   }
