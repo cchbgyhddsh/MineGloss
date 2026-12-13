@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "updated_at": "2026-12-11T16:00:42.711Z",
+  "version": 3,
+  "updated_at": "2026-12-13T09:00:38.828Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -138,6 +138,76 @@
     "advancements.story.lava_bucket.title": [
       {
         "translation": "炙手可热"
+      }
+    ],
+    "entity.minecraft.creaking": [
+      {
+        "translation": "响木人"
+      }
+    ],
+    "entity.minecraft.creaking_transient": [
+      {
+        "translation": "响木人"
+      }
+    ],
+    "item.minecraft.creaking_spawn_egg": [
+      {
+        "translation": "响木人刷怪蛋"
+      }
+    ],
+    "subtitles.entity.creaking.activate": [
+      {
+        "translation": "响木人：注视"
+      }
+    ],
+    "subtitles.entity.creaking.ambient": [
+      {
+        "translation": "响木人：嘎吱作响"
+      }
+    ],
+    "subtitles.entity.creaking.attack": [
+      {
+        "translation": "响木人：攻击"
+      }
+    ],
+    "subtitles.entity.creaking.deactivate": [
+      {
+        "translation": "响木人：静息"
+      }
+    ],
+    "subtitles.entity.creaking.death": [
+      {
+        "translation": "响木人：碎裂"
+      }
+    ],
+    "subtitles.entity.creaking.freeze": [
+      {
+        "translation": "响木人：驻足"
+      }
+    ],
+    "subtitles.entity.creaking.spawn": [
+      {
+        "translation": "响木人：显现"
+      }
+    ],
+    "subtitles.entity.creaking.sway": [
+      {
+        "translation": "响木人：被击打"
+      }
+    ],
+    "subtitles.entity.creaking.twitch": [
+      {
+        "translation": "响木人：抽搐"
+      }
+    ],
+    "subtitles.entity.creaking.unfreeze": [
+      {
+        "translation": "响木人：移动"
+      }
+    ],
+    "entity.minecraft.happy_ghast": [
+      {
+        "translation": "乐魂"
       }
     ]
   }
