@@ -293,7 +293,7 @@ function communityItemHtml(entryId, c) {
   }
   return `<div class="community-item${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
-    + '<span class="check">✓</span>'
+    + `<input type="checkbox" class="check" tabindex="-1" aria-hidden="true"${selected ? ' checked' : ''}>`
     + `<span class="text">${highlight(c.translation, 'community')}</span>`
     + tagHtml
     + `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`
@@ -773,14 +773,22 @@ document.addEventListener('click', (e) => {
       }
       selectedSet.delete(key);
       item.classList.remove('selected');
+      const box = item.querySelector('.check');
+      if (box) box.checked = false;
     } else {
       const entryLi = item.closest('.entry');
-      entryLi.querySelectorAll('.community-item').forEach(it => it.classList.remove('selected'));
+      entryLi.querySelectorAll('.community-item').forEach(it => {
+        it.classList.remove('selected');
+        const box = it.querySelector('.check');
+        if (box) box.checked = false;
+      });
       for (const k of Array.from(selectedSet)) {
         if (k.startsWith(entryId + '\0')) selectedSet.delete(k);
       }
       selectedSet.add(key);
       item.classList.add('selected');
+      const box = item.querySelector('.check');
+      if (box) box.checked = true;
     }
     updateSelectedCount();
     resumeBatchSelectAfterPick(entryId); // 批量选取正在等待该条目时，点选后自动继续
@@ -1313,6 +1321,82 @@ const autoSelectSkip = document.getElementById('auto-select-skip');
 const autoSelectStop = document.getElementById('auto-select-stop');
 const autoSelectStatus = document.getElementById('auto-select-status');
 
+// ---------- 主题切换：跟随系统 / 日间模式 / 夜间模式 ----------
+const themeBtn = document.getElementById('theme-btn');
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+const THEME_MODES = ['system', 'light', 'dark'];
+const THEME_LABELS = { system: '跟随系统', light: '日间模式', dark: '夜间模式' };
+const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+let themeMode = document.documentElement.dataset.themeMode || 'dark';
+
+function applyTheme(mode, persist) {
+  themeMode = THEME_MODES.includes(mode) ? mode : 'dark';
+  const dark = themeMode === 'dark' || (themeMode === 'system' && prefersDark.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.themeMode = themeMode;
+  if (themeColorMeta) themeColorMeta.setAttribute('content', dark ? '#121212' : '#f4efe6');
+  themeBtn.dataset.mode = themeMode;
+  const label = `主题：${THEME_LABELS[themeMode]}（点击切换）`;
+  themeBtn.title = label;
+  themeBtn.setAttribute('aria-label', label);
+  if (persist) {
+    try { localStorage.setItem('minegloss_theme', themeMode); } catch {}
+  }
+}
+
+themeBtn.addEventListener('click', () => {
+  const next = THEME_MODES[(THEME_MODES.indexOf(themeMode) + 1) % THEME_MODES.length];
+  applyTheme(next, true);
+});
+
+// 跟随系统时，系统日间/夜间变化立即生效
+const onSystemThemeChange = () => {
+  if (themeMode === 'system') applyTheme('system', false);
+};
+if (prefersDark.addEventListener) prefersDark.addEventListener('change', onSystemThemeChange);
+else if (prefersDark.addListener) prefersDark.addListener(onSystemThemeChange);
+
+applyTheme(themeMode, false);
+
+// ---------- 字体切换：像素字体 / 系统默认字体 ----------
+const fontBtn = document.getElementById('font-btn');
+const FONT_LABELS = { pixel: '像素字体', system: '系统默认字体' };
+let fontMode = document.documentElement.dataset.font === 'system' ? 'system' : 'pixel';
+
+// 字体变化会改变条目高度：先记录当前锚点，再清空测量缓存并按锚点重建当前视口
+function relayoutForFontChange() {
+  const anchor = captureAnchor();
+  heightCache.wide.clear();
+  heightCache.narrow.clear();
+  heightStats.wide.sum = 0;
+  heightStats.wide.count = 0;
+  heightStats.narrow.sum = 0;
+  heightStats.narrow.count = 0;
+  invalidatePrefix();
+  if (anchor) restoreAnchor(anchor);
+  else resetToTop();
+}
+
+function applyFont(mode, persist, relayout) {
+  fontMode = mode === 'system' ? 'system' : 'pixel';
+  if (fontMode === 'system') document.documentElement.dataset.font = 'system';
+  else delete document.documentElement.dataset.font;
+  fontBtn.dataset.mode = fontMode;
+  const label = `字体：${FONT_LABELS[fontMode]}（点击切换）`;
+  fontBtn.title = label;
+  fontBtn.setAttribute('aria-label', label);
+  if (persist) {
+    try { localStorage.setItem('minegloss_font', fontMode); } catch {}
+  }
+  if (relayout) relayoutForFontChange();
+}
+
+fontBtn.addEventListener('click', () => {
+  applyFont(fontMode === 'pixel' ? 'system' : 'pixel', true, true);
+});
+
+applyFont(fontMode, false, false);
+
 // ---------- 回到顶部 / 回到刚才位置 ----------
 const BACK_TOP_THRESHOLD = 240; // 滚动超过该距离才显示按钮
 let backTopMode = 'top'; // 'top' 回到顶部 | 'back' 回到刚才位置
@@ -1514,7 +1598,10 @@ function applyEntrySelection(entryId, translation) {
   const entryLi = document.querySelector(`.entry[data-entry-id="${CSS.escape(entryId)}"]`);
   if (!entryLi) return;
   entryLi.querySelectorAll('.community-item').forEach(it => {
-    it.classList.toggle('selected', it.dataset.translation === translation);
+    const on = it.dataset.translation === translation;
+    it.classList.toggle('selected', on);
+    const box = it.querySelector('.check');
+    if (box) box.checked = on;
   });
 }
 
@@ -1681,6 +1768,37 @@ function syncFooterHeight() {
 }
 syncFooterHeight();
 new ResizeObserver(syncFooterHeight).observe(document.getElementById('site-footer'));
+
+// ---------- 移动端软键盘：固定页脚与悬浮按钮保持不动 ----------
+// 软键盘弹出时，部分浏览器会把 fixed 元素抬到键盘上方；
+// 这里用 visualViewport 计算键盘遮挡高度，把两者压回布局视口底部
+const visualViewport = window.visualViewport;
+let keyboardInset = -1;
+
+function isEditableFocused() {
+  const el = document.activeElement;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+}
+
+function syncKeyboardInset() {
+  if (!visualViewport) return;
+  // 仅在输入控件聚焦且未缩放时计算，避免地址栏收起或双指缩放造成误判
+  const inset = isEditableFocused() && visualViewport.scale <= 1.01
+    ? Math.max(0, Math.round(window.innerHeight - visualViewport.height - visualViewport.offsetTop))
+    : 0;
+  const next = inset > 80 ? inset : 0;
+  if (next === keyboardInset) return;
+  keyboardInset = next;
+  document.documentElement.style.setProperty('--keyboard-inset', next + 'px');
+}
+
+if (visualViewport) {
+  visualViewport.addEventListener('resize', syncKeyboardInset);
+  visualViewport.addEventListener('scroll', syncKeyboardInset);
+  document.addEventListener('focusin', syncKeyboardInset);
+  document.addEventListener('focusout', () => setTimeout(syncKeyboardInset, 60));
+  syncKeyboardInset();
+}
 
 // 窄屏折叠顶部工具栏：仅隐藏下面三行，标题行保留；页脚同步折叠
 const topBar = document.getElementById('top-bar');
