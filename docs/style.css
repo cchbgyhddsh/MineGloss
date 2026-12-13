@@ -90,8 +90,9 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  /* 为固定在底部的页脚预留高度，避免遮挡末尾内容 */
-  padding-bottom: var(--site-footer-h, 0px);
+  /* 为固定在底部的页脚预留高度，避免遮挡末尾内容；
+     软键盘弹出时页脚已压到键盘下方，预留高度随遮挡量递减，避免键盘上方留出空白 */
+  padding-bottom: max(0px, calc(var(--site-footer-h, 0px) - var(--keyboard-inset, 0px)));
 }
 
 /* 方块像素网格背景，弱化到几乎只提供质感 */
@@ -1463,8 +1464,9 @@ mark {
   body {
     height: 100vh;
     height: 100dvh;
-    /* 去掉两侧留白，让左右滑动区域铺满屏幕；间距转移到内容上 */
-    padding: 0 0 var(--site-footer-h);
+    /* 去掉两侧留白，让左右滑动区域铺满屏幕；间距转移到内容上
+       软键盘弹出时页脚已压到键盘下方，同步收掉预留高度，避免键盘上方留白 */
+    padding: 0 0 max(0px, calc(var(--site-footer-h, 0px) - var(--keyboard-inset, 0px)));
     overflow: hidden;
   }
 
