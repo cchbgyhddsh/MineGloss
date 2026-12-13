@@ -1,6 +1,6 @@
 {
-  "version": 5,
-  "updated_at": "2026-12-13T14:08:00.918Z",
+  "version": 6,
+  "updated_at": "2026-12-13T14:30:59.415Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -403,6 +403,9 @@
     "entity.minecraft.camel_husk": [
       {
         "translation": "尸驼"
+      },
+      {
+        "translation": "骆驼干尸"
       }
     ],
     "item.minecraft.axolotl_bucket": [
@@ -423,6 +426,9 @@
     "item.minecraft.camel_husk_spawn_egg": [
       {
         "translation": "尸驼刷怪蛋"
+      },
+      {
+        "translation": "骆驼干尸刷怪蛋"
       }
     ],
     "subtitles.entity.axolotl.attack": [
@@ -523,41 +529,65 @@
     "subtitles.entity.camel_husk.ambient": [
       {
         "translation": "尸驼：咕哝"
+      },
+      {
+        "translation": "骆驼干尸：咕哝"
       }
     ],
     "subtitles.entity.camel_husk.dash": [
       {
         "translation": "尸驼：冲刺"
+      },
+      {
+        "translation": "骆驼干尸：冲刺"
       }
     ],
     "subtitles.entity.camel_husk.dash_ready": [
       {
         "translation": "尸驼：恢复体力"
+      },
+      {
+        "translation": "骆驼干尸：恢复体力"
       }
     ],
     "subtitles.entity.camel_husk.death": [
       {
         "translation": "尸驼：死亡"
+      },
+      {
+        "translation": "骆驼干尸：死亡"
       }
     ],
     "subtitles.entity.camel_husk.eat": [
       {
         "translation": "尸驼：进食"
+      },
+      {
+        "translation": "骆驼干尸：进食"
       }
     ],
     "subtitles.entity.camel_husk.hurt": [
       {
         "translation": "尸驼：受伤"
+      },
+      {
+        "translation": "骆驼干尸：受伤"
       }
     ],
     "subtitles.entity.camel_husk.sit": [
       {
         "translation": "尸驼：坐下"
+      },
+      {
+        "translation": "骆驼干尸：坐下"
       }
     ],
     "subtitles.entity.camel_husk.stand": [
       {
         "translation": "尸驼：站起"
+      },
+      {
+        "translation": "骆驼干尸：站起"
       }
     ],
     "subtitles.item.bucket.fill_axolotl": [
@@ -1041,6 +1071,146 @@
     "subtitles.entity.warden.tendril_clicks": [
       {
         "translation": "循声守卫：卷须颤动"
+      }
+    ],
+    "entity.minecraft.husk": [
+      {
+        "translation": "干尸"
+      }
+    ],
+    "entity.minecraft.parched": [
+      {
+        "translation": "枯骸"
+      }
+    ],
+    "item.minecraft.husk_spawn_egg": [
+      {
+        "translation": "干尸刷怪蛋"
+      }
+    ],
+    "item.minecraft.parched_spawn_egg": [
+      {
+        "translation": "枯骸刷怪蛋"
+      }
+    ],
+    "subtitles.entity.parched.ambient": [
+      {
+        "translation": "枯骸：咯咯声"
+      }
+    ],
+    "subtitles.entity.parched.death": [
+      {
+        "translation": "枯骸：死亡"
+      }
+    ],
+    "subtitles.entity.parched.hurt": [
+      {
+        "translation": "枯骸：受伤"
+      }
+    ],
+    "subtitles.entity.husk.ambient": [
+      {
+        "translation": "干尸：低吼"
+      }
+    ],
+    "subtitles.entity.husk.converted_to_zombie": [
+      {
+        "translation": "干尸：转化为僵尸"
+      }
+    ],
+    "subtitles.entity.husk.death": [
+      {
+        "translation": "干尸：死亡"
+      }
+    ],
+    "subtitles.entity.husk.hurt": [
+      {
+        "translation": "干尸：受伤"
+      }
+    ],
+    "biome.minecraft.sulfur_caves": [
+      {
+        "translation": "硫磺洞穴"
+      }
+    ],
+    "block.minecraft.chiseled_sulfur": [
+      {
+        "translation": "雕纹硫磺"
+      }
+    ],
+    "block.minecraft.polished_sulfur": [
+      {
+        "translation": "磨制硫磺"
+      }
+    ],
+    "block.minecraft.polished_sulfur_slab": [
+      {
+        "translation": "磨制硫磺台阶"
+      }
+    ],
+    "block.minecraft.polished_sulfur_stairs": [
+      {
+        "translation": "磨制硫磺楼梯"
+      }
+    ],
+    "block.minecraft.polished_sulfur_wall": [
+      {
+        "translation": "磨制硫磺墙"
+      }
+    ],
+    "block.minecraft.potent_sulfur": [
+      {
+        "translation": "烈性硫磺"
+      }
+    ],
+    "block.minecraft.sulfur": [
+      {
+        "translation": "硫磺"
+      }
+    ],
+    "block.minecraft.sulfur_brick_slab": [
+      {
+        "translation": "硫磺砖台阶"
+      }
+    ],
+    "block.minecraft.sulfur_brick_stairs": [
+      {
+        "translation": "硫磺砖楼梯"
+      }
+    ],
+    "block.minecraft.sulfur_brick_wall": [
+      {
+        "translation": "硫磺砖墙"
+      }
+    ],
+    "block.minecraft.sulfur_bricks": [
+      {
+        "translation": "硫磺砖"
+      }
+    ],
+    "block.minecraft.sulfur_slab": [
+      {
+        "translation": "硫磺台阶"
+      }
+    ],
+    "block.minecraft.sulfur_spike": [
+      {
+        "translation": "硫磺尖锥"
+      }
+    ],
+    "block.minecraft.sulfur_stairs": [
+      {
+        "translation": "硫磺楼梯"
+      }
+    ],
+    "block.minecraft.sulfur_wall": [
+      {
+        "translation": "硫磺墙"
+      }
+    ],
+    "subtitles.block.potent_sulfur.geyser_eruption": [
+      {
+        "translation": "硫磺涌泉：喷涌"
       }
     ]
   }
