@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "updated_at": "2026-12-13T09:00:38.828Z",
+  "version": 4,
+  "updated_at": "2026-12-13T13:04:27.141Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -208,6 +208,126 @@
     "entity.minecraft.happy_ghast": [
       {
         "translation": "乐魂"
+      }
+    ],
+    "advancements.adventure.avoid_vibration.description": [
+      {
+        "translation": "在伏灵感测体或监守者周围潜行以防被它们探测到"
+      },
+      {
+        "translation": "在潜声感测体或监守者周围潜行以防被它们探测到"
+      }
+    ],
+    "advancements.adventure.kill_mob_near_sculk_catalyst.description": [
+      {
+        "translation": "在伏灵催发体附近杀死生物"
+      },
+      {
+        "translation": "在潜声催发体附近杀死生物"
+      }
+    ],
+    "block.minecraft.calibrated_sculk_sensor": [
+      {
+        "translation": "校频伏灵感测体"
+      },
+      {
+        "translation": "校频潜声感测体"
+      }
+    ],
+    "block.minecraft.sculk": [
+      {
+        "translation": "伏灵块"
+      },
+      {
+        "translation": "潜声块"
+      }
+    ],
+    "block.minecraft.sculk_catalyst": [
+      {
+        "translation": "伏灵催发体"
+      },
+      {
+        "translation": "潜声催发体"
+      }
+    ],
+    "block.minecraft.sculk_sensor": [
+      {
+        "translation": "伏灵感测体"
+      },
+      {
+        "translation": "潜声感测体"
+      }
+    ],
+    "block.minecraft.sculk_shrieker": [
+      {
+        "translation": "伏灵尖啸体"
+      },
+      {
+        "translation": "潜声尖啸体"
+      }
+    ],
+    "block.minecraft.sculk_vein": [
+      {
+        "translation": "伏灵脉络"
+      },
+      {
+        "translation": "潜声脉络"
+      }
+    ],
+    "options.darknessEffectScale.tooltip": [
+      {
+        "translation": "控制监守者或伏灵尖啸体给予的黑暗脉动效果程度。"
+      },
+      {
+        "translation": "控制监守者或潜声尖啸体给予的黑暗脉动效果程度。"
+      }
+    ],
+    "subtitles.block.sculk_catalyst.bloom": [
+      {
+        "translation": "伏灵催发体：催发"
+      },
+      {
+        "translation": "潜声催发体：催发"
+      }
+    ],
+    "subtitles.block.sculk_sensor.clicking": [
+      {
+        "translation": "伏灵感测体：颤动"
+      },
+      {
+        "translation": "潜声感测体：颤动"
+      }
+    ],
+    "subtitles.block.sculk_sensor.clicking_stop": [
+      {
+        "translation": "伏灵感测体：停息"
+      },
+      {
+        "translation": "潜声感测体：停息"
+      }
+    ],
+    "subtitles.block.sculk_shrieker.shriek": [
+      {
+        "translation": "伏灵尖啸体：尖啸"
+      },
+      {
+        "translation": "潜声尖啸体：尖啸"
+      }
+    ],
+    "subtitles.block.sculk.charge": [
+      {
+        "translation": "伏灵块：冒泡"
+      },
+      {
+        "translation": "潜声块：冒泡"
+      }
+    ],
+    "subtitles.block.sculk.spread": [
+      {
+        "translation": "伏灵块：蔓延"
+      },
+      {
+        "translation": "潜声块：蔓延"
       }
     ]
   }
