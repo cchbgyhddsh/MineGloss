@@ -193,6 +193,35 @@ body::before {
     0 1px 0 rgba(0, 0, 0, 0.7);
 }
 
+/* 社交图标：宽屏贴着「已选 x 条」左侧，窄屏在折叠按钮左侧 */
+.top-links {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.top-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-dim);
+  transition: color 0.12s ease;
+}
+.top-link svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+/* Bilibili 图标笔画更细，略放大一点与 GitHub 视觉等大 */
+.top-link--bilibili svg {
+  width: 21px;
+  height: 21px;
+}
+.top-link:hover { color: var(--accent-deep); }
+
 .top-actions { display: block; }
 
 .top-actions-inner {
@@ -764,6 +793,20 @@ mark {
   font-weight: 600;
   color: var(--text);
   word-break: break-word;
+}
+
+/* 社区译名与官方译名的差异字符：仅在卡片被聚焦（悬停 / 内部聚焦）时变绿显示 */
+.community-item .diff {
+  transition: color 0.12s ease;
+}
+.entry:hover .community-item .diff,
+.entry:focus-within .community-item .diff {
+  color: var(--accent-deep);
+}
+/* 差异字符同时命中搜索时：保留搜索的黄色底框，文字同样变绿 */
+.entry:hover .community-item .diff mark,
+.entry:focus-within .community-item .diff mark {
+  color: var(--accent-deep);
 }
 
 .community-item .tag {
@@ -1499,9 +1542,13 @@ html.keyboard-open .auto-panel {
     display: inline-flex;
     width: 28px;
     height: 28px;
-    margin-left: auto;
+    margin-left: 0;
   }
   .topbar-toggle svg { width: 14px; height: 14px; }
+  .top-links { gap: 0.3rem; }
+  .top-link { width: 26px; height: 26px; }
+  .top-link svg { width: 19px; height: 19px; }
+  .top-link--bilibili svg { width: 20px; height: 20px; }
 
   .top-actions {
     flex: 0 0 100%;
@@ -1911,6 +1958,12 @@ html[data-theme="light"] .community-item.selected {
   box-shadow:
     inset -2px -2px 0 rgba(100, 130, 100, 0.12),
     0 0 0 1px #7cb97c;
+}
+html[data-theme="light"] .entry:hover .community-item .diff,
+html[data-theme="light"] .entry:focus-within .community-item .diff,
+html[data-theme="light"] .entry:hover .community-item .diff mark,
+html[data-theme="light"] .entry:focus-within .community-item .diff mark {
+  color: #2f8a3f;
 }
 html[data-theme="light"] .community-item .tag-pending { color: #a06a1f; }
 html[data-theme="light"] .community-item .tag-review { color: #4a7298; }
