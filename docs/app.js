@@ -78,6 +78,59 @@ function highlight(text, field) {
   }
 }
 
+// 社区译名与官方译名的字符级差异：返回标记数组，true 表示该字符在官方译名中找不到对应
+function diffMask(translation, official) {
+  const a = Array.from(translation);
+  const b = Array.from(official);
+  const n = a.length;
+  const m = b.length;
+  const mask = new Array(n).fill(false);
+  if (!n || !m) return mask;
+  // 超长文本放弃逐字符比对，避免 O(n*m) 计算拖慢渲染
+  if (n * m > 250000) return mask;
+  const w = m + 1;
+  const dp = new Uint16Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    const row = i * w;
+    const nextRow = row + w;
+    for (let j = m - 1; j >= 0; j--) {
+      dp[row + j] = a[i] === b[j]
+        ? dp[nextRow + j + 1] + 1
+        : Math.max(dp[nextRow + j], dp[row + j + 1]);
+    }
+  }
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { i++; j++; }
+    else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) { mask[i] = true; i++; }
+    else { j++; }
+  }
+  for (; i < n; i++) mask[i] = true;
+  return mask;
+}
+
+// 社区译名文本：差异高亮与搜索高亮可叠加，差异部分仅在卡片聚焦时显色（样式控制）
+function communityTextHtml(translation, official) {
+  const mask = official ? diffMask(translation, official) : null;
+  if (!mask || !mask.includes(true)) return highlight(translation, 'community');
+  const chars = Array.from(translation);
+  let html = '';
+  let buf = '';
+  let bufDiff = false;
+  const flush = () => {
+    if (!buf) return;
+    const part = highlight(buf, 'community');
+    html += bufDiff ? `<span class="diff">${part}</span>` : part;
+    buf = '';
+  };
+  for (let i = 0; i < chars.length; i++) {
+    if (mask[i] !== bufDiff) { flush(); bufDiff = mask[i]; }
+    buf += chars[i];
+  }
+  flush();
+  return html;
+}
+
 function findEntry(entryId) {
   return allEntries.find(e => e.id === entryId);
 }
@@ -283,7 +336,7 @@ async function refreshData() {
 }
 
 // 社区译名项 HTML：批量渲染时用字符串拼接，比逐个 createElement 快得多
-function communityItemHtml(entryId, c) {
+function communityItemHtml(entryId, c, official) {
   const selected = selectedSet.has(itemKey(entryId, c.translation)) ? ' selected' : '';
   let tagHtml = '';
   if (c.state === 'pending' || c.state === 'review') {
@@ -294,15 +347,16 @@ function communityItemHtml(entryId, c) {
   return `<div class="community-item${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
     + `<input type="checkbox" class="check" tabindex="-1" aria-hidden="true"${selected ? ' checked' : ''}>`
-    + `<span class="text">${highlight(c.translation, 'community')}</span>`
+    + `<span class="text">${communityTextHtml(c.translation, official || '')}</span>`
     + tagHtml
     + `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`
     + '</div>';
 }
 
 function buildCommunityItem(entryId, c) {
+  const entry = findEntry(entryId);
   const wrap = document.createElement('div');
-  wrap.innerHTML = communityItemHtml(entryId, c);
+  wrap.innerHTML = communityItemHtml(entryId, c, entry ? entry.official : '');
   return wrap.firstElementChild;
 }
 
@@ -320,7 +374,7 @@ function buildEntry(e) {
       <div class="official">${highlight(e.official, 'official')}</div>
     </div>
     <div class="entry-right">
-      <div class="choices">${community.map(c => communityItemHtml(e.id, c)).join('')}</div>
+      <div class="choices">${community.map(c => communityItemHtml(e.id, c, e.official)).join('')}</div>
       <div class="submit-row">
         <input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" value="${escapeHtml(draft)}">
         <button type="button" class="submit-own">确定</button>
