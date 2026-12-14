@@ -1,12 +1,12 @@
-// 官方数据（键/英文/中文）直读 minecraft-bilin，本地仅存社区译名
+// 官方数据（键/英文/中文）由 .github/scripts/update-official-data.mjs 从 Mojang 官方同步到本仓库 data/official/
 // 数据源按顺序尝试：GitHub raw 直连失败时回退到 jsDelivr CDN 镜像
 const EN_US_URLS = [
-  'https://raw.githubusercontent.com/QingGo/minecraft-bilin/main/_export/en_us.json',
-  'https://cdn.jsdelivr.net/gh/QingGo/minecraft-bilin@main/_export/en_us.json'
+  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/official/en_us.json',
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/official/en_us.json'
 ];
 const ZH_CN_URLS = [
-  'https://raw.githubusercontent.com/QingGo/minecraft-bilin/main/_export/zh_cn.json',
-  'https://cdn.jsdelivr.net/gh/QingGo/minecraft-bilin@main/_export/zh_cn.json'
+  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/official/zh_cn.json',
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/official/zh_cn.json'
 ];
 // 社区译名：优先线上仓库，失败回退 jsDelivr CDN 镜像
 const COMMUNITY_URLS = [
@@ -1336,7 +1336,7 @@ function applyTheme(mode, persist) {
   document.documentElement.dataset.themeMode = themeMode;
   if (themeColorMeta) themeColorMeta.setAttribute('content', dark ? '#121212' : '#f4efe6');
   themeBtn.dataset.mode = themeMode;
-  const label = `主题：${THEME_LABELS[themeMode]}（点击切换）`;
+  const label = `${THEME_LABELS[themeMode]}`;
   themeBtn.title = label;
   themeBtn.setAttribute('aria-label', label);
   if (persist) {
@@ -1360,7 +1360,7 @@ applyTheme(themeMode, false);
 
 // ---------- 字体切换：像素字体 / 系统默认字体 ----------
 const fontBtn = document.getElementById('font-btn');
-const FONT_LABELS = { pixel: '像素字体', system: '系统默认字体' };
+const FONT_LABELS = { pixel: '像素字体', system: '默认字体' };
 let fontMode = document.documentElement.dataset.font === 'system' ? 'system' : 'pixel';
 
 // 字体变化会改变条目高度：先记录当前锚点，再清空测量缓存并按锚点重建当前视口
@@ -1382,7 +1382,7 @@ function applyFont(mode, persist, relayout) {
   if (fontMode === 'system') document.documentElement.dataset.font = 'system';
   else delete document.documentElement.dataset.font;
   fontBtn.dataset.mode = fontMode;
-  const label = `字体：${FONT_LABELS[fontMode]}（点击切换）`;
+  const label = `${FONT_LABELS[fontMode]}`;
   fontBtn.title = label;
   fontBtn.setAttribute('aria-label', label);
   if (persist) {
@@ -1769,13 +1769,15 @@ function syncFooterHeight() {
 syncFooterHeight();
 new ResizeObserver(syncFooterHeight).observe(document.getElementById('site-footer'));
 
-// ---------- 移动端软键盘：固定页脚与悬浮按钮保持不动 ----------
+// ---------- 移动端软键盘：页脚与入口按钮保持不动，悬浮窗抬到键盘上方 ----------
 // 软键盘弹出时浏览器表现不一致：有的把 fixed 元素抬到键盘上方，
 // 有的直接压缩布局视口（此时 window.innerHeight 会跟着变小）。
 // 因此以「键盘未弹出时的视口高度」为基准，用 visualViewport 计算被键盘遮挡的高度，
-// 把页脚与悬浮按钮向下压回布局视口底部（隐藏在键盘之下），避免跟随键盘上浮。
+// 把页脚与悬浮按钮向下压回布局视口底部（隐藏在键盘之下），避免跟随键盘上浮；
+// 同时输出相对当前布局视口的遮挡量，供批量替换 / 批量选取悬浮窗抬到键盘上方。
 const visualViewport = window.visualViewport;
 let keyboardInset = -1;
+let keyboardGap = -1;
 // 键盘未弹出时的可视高度基准，键盘弹出后不再更新，用于计算遮挡高度
 let viewportBaseline = window.innerHeight;
 
@@ -1789,18 +1791,28 @@ function syncKeyboardInset() {
   const visible = visualViewport.height + visualViewport.offsetTop;
   // 仅在输入控件聚焦且未缩放时按键盘处理，避免地址栏收起或双指缩放造成误判
   const keyboardOpen = isEditableFocused() && visualViewport.scale <= 1.01;
-  let next = 0;
+  let inset = 0;
+  let gap = 0;
   if (keyboardOpen) {
-    next = Math.round(viewportBaseline - visible);
-    // 小于 80px 视为地址栏等轻微变化，不当成键盘遮挡
-    if (next < 80) next = 0;
+    // 相对键盘未弹出时的遮挡量：用于把页脚与入口按钮压回布局视口底部
+    inset = Math.round(viewportBaseline - visible);
+    if (inset < 80) {
+      inset = 0;
+    } else {
+      // 相对当前布局视口底边的键盘遮挡量：压缩布局视口时为 0，仅压缩可视视口时为键盘高度
+      gap = Math.max(0, Math.round(window.innerHeight - visible));
+    }
   } else {
     // 键盘未弹出时刷新基准，兼容旋转、缩放与地址栏收起
     viewportBaseline = Math.max(window.innerHeight, visible);
   }
-  if (next === keyboardInset) return;
-  keyboardInset = next;
-  document.documentElement.style.setProperty('--keyboard-inset', next + 'px');
+  if (inset === keyboardInset && gap === keyboardGap) return;
+  keyboardInset = inset;
+  keyboardGap = gap;
+  const root = document.documentElement;
+  root.classList.toggle('keyboard-open', inset > 0);
+  root.style.setProperty('--keyboard-inset', inset + 'px');
+  root.style.setProperty('--keyboard-gap', gap + 'px');
 }
 
 if (visualViewport) {

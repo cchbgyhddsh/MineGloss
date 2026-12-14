@@ -1,9 +1,9 @@
 // MineGloss-麦译拾遗 Worker（最小可运行样本）
 // 职责：
-//   1) GET  /stats                    仅返回下载计数（官方数据由前端直读 minecraft-bilin）
+//   1) GET  /stats                    仅返回下载计数（官方数据由前端直读本仓库 data/official/）
 //   2) POST /api/download             批量记录所选译名的下载次数
 //   3) POST /api/submit-translations  批量提交新译名（创建 Issue 待人工审核）
-// 官方数据（键/英文/中文）由前端直读 minecraft-bilin，本地仅存社区译名。
+// 官方数据（键/英文/中文）由 Actions 同步到本仓库，Worker 仅存社区译名。
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",

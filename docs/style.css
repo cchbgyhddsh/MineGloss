@@ -1013,8 +1013,6 @@ mark {
   flex-direction: column;
   align-items: flex-end;
   gap: 0.6rem;
-  /* 软键盘弹出时与页脚一起压回布局视口底部 */
-  transform: translateY(var(--keyboard-inset, 0px));
 }
 
 .auto-fabs {
@@ -1022,6 +1020,8 @@ mark {
   flex-direction: column;
   align-items: flex-end;
   gap: 0.45rem;
+  /* 软键盘弹出时与页脚一起压回布局视口底部 */
+  transform: translateY(var(--keyboard-inset, 0px));
 }
 /* 悬浮窗展开时隐藏按钮，关闭悬浮窗后恢复 */
 .auto-fabs[hidden] { display: none; }
@@ -1132,6 +1132,12 @@ mark {
   backdrop-filter: blur(16px) saturate(130%);
 }
 .auto-panel[hidden] { display: none; }
+/* 软键盘弹出时把批量替换 / 批量选取悬浮窗抬到键盘上方（入口按钮仍留在原位被键盘遮挡）。
+   --keyboard-gap 为当前布局视口底边到键盘顶边的距离：
+   压缩布局视口的浏览器为 0（视口底边即键盘上沿），仅压缩可视视口的浏览器为键盘高度 */
+html.keyboard-open .auto-panel {
+  transform: translateY(calc(var(--site-footer-h, 0px) + 0.4rem - var(--keyboard-gap, 0px)));
+}
 
 .auto-panel-head {
   display: flex;
