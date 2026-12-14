@@ -207,7 +207,8 @@ body::before {
   justify-content: center;
   width: 24px;
   height: 24px;
-  color: var(--text-dim);
+  /* 与搜索框边框同色，弱化图标存在感 */
+  color: var(--border-light);
   transition: color 0.12s ease;
 }
 .top-link svg {
@@ -220,7 +221,14 @@ body::before {
   width: 21px;
   height: 21px;
 }
-.top-link:hover { color: var(--accent-deep); }
+/* 悬停/点击时使用各自品牌色 */
+.top-link--github:hover,
+.top-link--github:active { color: #1f2328; }
+.top-link--bilibili:hover,
+.top-link--bilibili:active { color: #ff6699; }
+/* 深色主题下 GitHub 品牌黑几乎不可见，改用白色 */
+html[data-theme="dark"] .top-link--github:hover,
+html[data-theme="dark"] .top-link--github:active { color: #ffffff; }
 
 .top-actions { display: block; }
 
