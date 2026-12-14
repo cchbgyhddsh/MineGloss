@@ -45,7 +45,14 @@ Minecraft 的官方译名未必人人喜欢，而社区里的译名又散落在�
 
 ## 项目构成
 
-前端是纯静态页面（`docs/`），官方数据直接读取开源项目 [minecraft-bilin](https://github.com/QingGo/minecraft-bilin)，社区译名维护在 `data/translations.json`，提交与下载计数由 Cloudflare Worker（`worker/`）处理。
+前端是纯静态页面（`docs/`），官方语言数据由 GitHub Actions 定期从 Mojang 官方同步到 `data/official/`（数据获取方式参考 [minecraft-bilin](https://github.com/QingGo/minecraft-bilin)），社区译名维护在 `data/translations.json`，提交与下载计数由 Cloudflare Worker（`worker/`）处理。
+
+官方数据每 5 分钟重新拉取一次（前端自动刷新），仓库侧每周一自动同步最新正式版语言文件，也可手动触发 `Sync Official Lang Data` workflow。
+
+```bash
+node .github/scripts/update-official-data.mjs            # 拉取最新正式版
+node .github/scripts/update-official-data.mjs --version 26.4  # 指定版本
+```
 
 本地预览时，用任意静态服务器打开 `docs/` 即可（需要联网加载官方数据）：
 
@@ -56,7 +63,7 @@ npx serve docs
 ## 致谢
 
 - [Minecraft 标准译名 - Verdigloss](https://mcst.teahouse.team/)：译名参考与灵感来源
-- [Minecraft 双语资源包 - minecraft-bilin](https://github.com/QingGo/minecraft-bilin)：官方译名数据来源
+- [Minecraft 双语资源包 - minecraft-bilin](https://github.com/QingGo/minecraft-bilin)：官方译名数据获取方式参考
 - 所有参与提交与讨论译名的玩家
 
 ## 声明
