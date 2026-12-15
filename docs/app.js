@@ -1397,6 +1397,71 @@ if (submitModalListEl) {
   createOverlayScrollbar(() => submitModalListEl, [submitModalListEl], [submitModalListEl], 110);
 }
 
+// iOS Safari 中固定定位弹窗内的动态列表偶发无法响应原生触摸滑动，
+// 在 iOS 上接管该列表的触摸拖动，直接滚动 scrollTop 并附带简单惯性
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+function enableIosTouchScroll(el) {
+  let dragging = false;
+  let startY = 0;
+  let startTop = 0;
+  let lastY = 0;
+  let lastTime = 0;
+  let velocity = 0;
+  let raf = 0;
+
+  const stopMomentum = () => {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
+
+  el.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    stopMomentum();
+    dragging = true;
+    const point = e.touches[0];
+    startY = lastY = point.clientY;
+    startTop = el.scrollTop;
+    lastTime = performance.now();
+    velocity = 0;
+  }, { passive: true });
+
+  el.addEventListener('touchmove', e => {
+    if (!dragging || e.touches.length !== 1) return;
+    e.preventDefault();
+    const point = e.touches[0];
+    const now = performance.now();
+    const dt = Math.max(1, now - lastTime);
+    // 手指向上移动（point.clientY 减小）时内容向上滚动，滚动量为正
+    velocity = (lastY - point.clientY) / dt;
+    lastY = point.clientY;
+    lastTime = now;
+    el.scrollTop = startTop + (startY - point.clientY);
+  }, { passive: false });
+
+  const finish = () => {
+    if (!dragging) return;
+    dragging = false;
+    if (performance.now() - lastTime > 120) velocity = 0;
+    let v = velocity * 16; // 每帧位移
+    if (Math.abs(v) < 0.5) return;
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+    const step = () => {
+      raf = 0;
+      const current = el.scrollTop;
+      const next = Math.max(0, Math.min(maxScroll, current + v));
+      el.scrollTop = next;
+      v *= 0.94;
+      if (Math.abs(v) > 0.5 && next !== current) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  };
+  el.addEventListener('touchend', finish);
+  el.addEventListener('touchcancel', finish);
+}
+
+if (submitModalListEl && IS_IOS) enableIosTouchScroll(submitModalListEl);
+
 
 // 宽窄屏切换：条目宽度与高度估算都按旧布局算的，
 // 直接沿用旧状态会位置错乱，需要按锚点条目重建窗口并重新对齐
