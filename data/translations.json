@@ -1,6 +1,6 @@
 {
-  "version": 7,
-  "updated_at": "2026-12-13T16:40:44.300Z",
+  "version": 8,
+  "updated_at": "2026-12-15T06:17:54.499Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -1420,6 +1420,11 @@
     "subtitles.entity.puffer_fish.sting": [
       {
         "translation": "河鲀：刺蛰"
+      }
+    ],
+    "advancements.adventure.what_goes_around_comes_around.title": [
+      {
+        "translation": "雪债雪偿"
       }
     ]
   }
