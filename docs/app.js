@@ -252,6 +252,8 @@ function tipText(el) {
 function showTip(target, x, y) {
   const text = tipText(target);
   if (!text) return;
+  clearTimeout(tipTouchTimer);
+  tipTouchTimer = 0;
   if (!tipEl) {
     tipEl = document.createElement('div');
     tipEl.className = 'mc-tip px-box';
@@ -284,22 +286,60 @@ function placeTip(x, y) {
 }
 
 function hideTip() {
+  clearTimeout(tipTouchTimer);
+  tipTouchTimer = 0;
   tipTarget = null;
   if (tipEl) tipEl.classList.remove('is-open');
 }
 
+// 触摸屏点按也显示提示：气泡放在手指上方，短暂停留后自动收起；
+// 触摸后浏览器会补发鼠标事件与 click，用 guard 避免刚显示就被立刻收起
+const TIP_TOUCH_OFFSET_Y = 44;
+const TIP_TOUCH_DURATION = 2000;
+const TIP_TOUCH_GUARD = 700;
+let tipTouchTimer = 0;
+let tipTouchGuardUntil = 0;
+
+function touchTipGuard() {
+  return performance.now() < tipTouchGuardUntil;
+}
+
+function showTouchTip(target, x, y) {
+  if (!tipText(target)) return;
+  tipTouchGuardUntil = performance.now() + TIP_TOUCH_GUARD;
+  showTip(target, x, y - TIP_TOUCH_OFFSET_Y);
+  clearTimeout(tipTouchTimer);
+  tipTouchTimer = setTimeout(hideTip, TIP_TOUCH_DURATION);
+}
+
 initTooltips();
-// 触屏设备不弹气泡：点按会触发 mouseover，气泡一闪而过反而干扰
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
+  if (el && tipText(el)) {
+    showTouchTip(el, e.clientX, e.clientY);
+  } else if (tipTarget) {
+    hideTip();
+  }
+}, { passive: true });
+// 目标随滚动/窗口变化会移位，直接收起，避免气泡与元素错位
+window.addEventListener('scroll', hideTip, true);
+window.addEventListener('resize', hideTip);
+document.addEventListener('click', () => {
+  if (touchTipGuard()) return;
+  hideTip();
+}, true);
 if (window.matchMedia('(hover: hover)').matches) {
   document.addEventListener('mouseover', e => {
+    if (touchTipGuard()) return;
     const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
     if (el && el !== tipTarget) showTip(el, e.clientX, e.clientY);
   });
   document.addEventListener('mousemove', e => {
-    if (tipTarget) placeTip(e.clientX, e.clientY);
+    if (tipTarget && !touchTipGuard()) placeTip(e.clientX, e.clientY);
   });
   document.addEventListener('mouseout', e => {
-    if (!tipTarget) return;
+    if (touchTipGuard() || !tipTarget) return;
     const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
     if (!el) return;
     // 光标只是移到目标元素的子节点上，不隐藏气泡
@@ -307,14 +347,11 @@ if (window.matchMedia('(hover: hover)').matches) {
     hideTip();
   });
   document.addEventListener('focusin', e => {
+    if (touchTipGuard()) return;
     const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
     if (el) showTip(el);
   });
   document.addEventListener('focusout', hideTip);
-  document.addEventListener('click', hideTip, true);
-  // 目标随滚动/窗口变化会移位，直接收起，避免气泡与元素错位
-  window.addEventListener('scroll', hideTip, true);
-  window.addEventListener('resize', hideTip);
 }
 
 function highlight(text, field) {
@@ -1257,6 +1294,7 @@ function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extr
     const rect = el.getBoundingClientRect();
     const view = el.clientHeight;
     const total = el.scrollHeight;
+    el.classList.toggle('is-scrollable', total > view + 4);
     const maxScroll = Math.max(0, total - view);
     const trackH = Math.max(0, view - 16);
     const visible = view > 0 && rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight
@@ -2186,6 +2224,7 @@ let keyboardInset = -1;
 let keyboardGap = -1;
 // 键盘未弹出时的可视高度基准，键盘弹出后不再更新，用于计算遮挡高度
 let viewportBaseline = window.innerHeight;
+let baselineTimer = 0;
 
 function isEditableFocused() {
   const el = document.activeElement;
@@ -2200,6 +2239,9 @@ function syncKeyboardInset() {
   let inset = 0;
   let gap = 0;
   if (keyboardOpen) {
+    // 重新聚焦时取消待执行的基准更新，避免误用键盘压缩后的高度
+    clearTimeout(baselineTimer);
+    baselineTimer = 0;
     // 相对键盘未弹出时的遮挡量：用于把页脚与入口按钮压回布局视口底部
     inset = Math.round(viewportBaseline - visible);
     if (inset < 80) {
@@ -2208,9 +2250,17 @@ function syncKeyboardInset() {
       // 相对当前布局视口底边的键盘遮挡量：压缩布局视口时为 0，仅压缩可视视口时为键盘高度
       gap = Math.max(0, Math.round(window.innerHeight - visible));
     }
-  } else {
-    // 键盘未弹出时刷新基准，兼容旋转、缩放与地址栏收起
-    viewportBaseline = Math.max(window.innerHeight, visible);
+  } else if (!baselineTimer) {
+    // 键盘未弹出时刷新基准，兼容旋转、缩放与地址栏收起。
+    // 点击「确定」等按钮会让输入框瞬时失焦，而软键盘尚未收起，innerHeight 仍是被压缩后的高度；
+    // 立即更新会把基准记小，重新聚焦后误判为无键盘，页脚不再下压而停在键盘上方。故延迟刷新，
+    // 若期间输入框重新聚焦则取消
+    baselineTimer = setTimeout(() => {
+      baselineTimer = 0;
+      if (isEditableFocused()) return;
+      const v = visualViewport.height + visualViewport.offsetTop;
+      viewportBaseline = Math.max(window.innerHeight, v);
+    }, 300);
   }
   if (inset === keyboardInset && gap === keyboardGap) return;
   keyboardInset = inset;
