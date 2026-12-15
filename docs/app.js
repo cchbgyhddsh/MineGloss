@@ -65,6 +65,65 @@ function escapeHtml(s) {
   }[c]));
 }
 
+// ---------- 右上角消息提示：替代原生 alert，像素风浮层，3 秒后自动退场 ----------
+const TOAST_ICONS = { success: './images/accept.png', error: './images/fail.png', info: './images/log.png' };
+const TOAST_TITLES = { success: '成功', error: '失败', info: '提示' };
+const TOAST_DURATION = 3000; // 自动退场时间（毫秒）
+const TOAST_EXIT_FALLBACK = 420; // 退场动画未触发 transitionend 时的兜底移除时长
+let toastNode = null;    // 当前展示中的浮层
+let toastTimer = null;
+let toastExiting = false; // 浮层正在退场（尚未移除）
+let toastPending = null;  // 退场结束后需要立刻补弹的最新提示
+
+function showToast(message, type = 'info') {
+  const next = { message: String(message), type: TOAST_ICONS[type] ? type : 'info' };
+  // 同一时间最多一个浮层：已有浮层时先让它退场，退场结束后再弹出新提示
+  if (toastNode || toastExiting) {
+    toastPending = next;
+    if (toastNode) hideToast();
+    return;
+  }
+  const layer = document.getElementById('toast-layer');
+  if (!layer) return;
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<img class="toast-icon" src="${TOAST_ICONS[next.type]}" alt="" aria-hidden="true">`
+    + '<div class="toast-body">'
+    + `<p class="toast-title">${TOAST_TITLES[next.type]}</p>`
+    + `<p class="toast-text">${escapeHtml(next.message)}</p>`
+    + '</div>';
+  layer.appendChild(el);
+  toastNode = el;
+  void el.offsetWidth; // 强制回流，让初始位置先生效，再切换到进场位置播放动画
+  el.classList.add('toast-in');
+  toastTimer = setTimeout(hideToast, TOAST_DURATION);
+}
+
+function hideToast() {
+  if (!toastNode) return;
+  const el = toastNode;
+  toastNode = null;
+  toastExiting = true;
+  clearTimeout(toastTimer);
+  toastTimer = null;
+  el.classList.remove('toast-in');
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    toastExiting = false;
+    el.remove();
+    if (toastPending) {
+      const next = toastPending;
+      toastPending = null;
+      showToast(next.message, next.type);
+    }
+  };
+  el.addEventListener('transitionend', finish, { once: true });
+  setTimeout(finish, TOAST_EXIT_FALLBACK);
+}
+
 function highlight(text, field) {
   if (!currentQuery) return escapeHtml(text);
   // 不在搜索范围内的字段不做高亮，保持结果与筛选范围一致
@@ -860,7 +919,7 @@ document.addEventListener('click', (e) => {
 
     const entry = findEntry(entryId);
     if (entry.official === val || (entry.community || []).some(c => c.translation === val)) {
-      alert('译名已存在，不能重复');
+      showToast('译名已存在，不能重复', 'error');
       return;
     }
 
@@ -1203,7 +1262,7 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
       }
     }
   }
-  if (!pending.length) { alert('没有待提交的译名'); return; }
+  if (!pending.length) { showToast('没有待提交的译名', 'info'); return; }
 
   const confirmed = await promptSubmitConfirm(pending);
   if (!confirmed) return;
@@ -1226,21 +1285,21 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      alert(`提交失败：${data.error || res.status}`);
+      showToast(`提交失败：${data.error || res.status}`, 'error');
       return;
     }
 
     for (const p of pending) setReview(p.id, p.translation);
     saveLocalSubmissions(localSubmissions);
     applyFilters();
-    alert(`提交成功：${data.total ?? pending.length} 条译名已提交`);
+    showToast(`提交成功：${data.total ?? pending.length} 条译名已提交`, 'success');
   } catch (err) {
     if (err.name === 'AbortError') {
-      alert(`提交超时：${WORKER_BASE} 在 ${FETCH_TIMEOUT / 1000} 秒内未响应`);
+      showToast(`提交超时：${WORKER_BASE} 在 ${FETCH_TIMEOUT / 1000} 秒内未响应`, 'error');
     } else if (err instanceof TypeError) {
-      alert(`无法连接，请检查网络后重试`);
+      showToast('无法连接，请检查网络后重试', 'error');
     } else {
-      alert(`网络错误：${err.message}`);
+      showToast(`网络错误：${err.message}`, 'error');
     }
   }
   btn.disabled = false;
@@ -1297,7 +1356,7 @@ document.getElementById('download-btn').addEventListener('click', async () => {
     const idx = k.indexOf('\0');
     return { entry_id: k.slice(0, idx), translation: k.slice(idx + 1) };
   });
-  if (!selected.length) { alert('请先选择译名'); return; }
+  if (!selected.length) { showToast('请先选择译名', 'info'); return; }
 
   const options = await promptDownloadOptions();
   if (!options) return;
@@ -1311,7 +1370,7 @@ document.getElementById('download-btn').addEventListener('click', async () => {
 
   // 生成资源包 zip
   try {
-    if (typeof JSZip === 'undefined') { alert('JSZip 未加载'); return; }
+    if (typeof JSZip === 'undefined') { showToast('JSZip 未加载', 'error'); return; }
     const zip = new JSZip();
     zip.file('pack.mcmeta', JSON.stringify({
       pack: {
@@ -1332,8 +1391,9 @@ document.getElementById('download-btn').addEventListener('click', async () => {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    showToast(`下载成功：${options.name}`, 'success');
   } catch (err) {
-    alert('生成 zip 失败：' + err.message);
+    showToast('生成 zip 失败：' + err.message, 'error');
     return;
   }
 
