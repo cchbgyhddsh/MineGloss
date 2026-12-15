@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MineGloss-麦译拾遗</title>
   <meta name="theme-color" content="#121212">
-  <link rel="icon" type="image/png" href="./logo.png">
+  <link rel="icon" type="image/png" href="./images/logo.png">
   <link rel="preload" href="./fonts/PoxiaoPixel.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     // 首屏前确定主题，避免日间模式出现夜间配色闪烁
@@ -35,7 +35,7 @@
   <header id="top-bar">
     <div class="top-bar-row">
       <h1 class="brand">
-        <img class="brand-logo" src="./logo.png" alt="MineGloss 麦译拾遗">
+        <img class="brand-logo" src="./images/logo.png" alt="MineGloss 麦译拾遗">
         <span class="brand-text">
           <span class="brand-name">MineGloss</span>
           <span class="brand-sub">麦译拾遗</span>
@@ -242,6 +242,9 @@
       </button>
     </div>
   </div>
+
+  <!-- 右上角消息提示：替代原生 alert，同一时间只显示一个 -->
+  <div id="toast-layer" class="toast-layer" aria-live="polite" aria-atomic="true"></div>
 
   <div id="download-modal" class="modal-overlay" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">

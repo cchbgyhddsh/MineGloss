@@ -1777,6 +1777,80 @@ html.keyboard-open .auto-panel {
   #panel-switch-btn { display: inline-flex; }
 }
 
+/* ---------- 右上角消息提示（替代原生 alert） ---------- */
+/* 层级高于顶栏与弹窗，任何操作触发的提示都能完整看到 */
+.toast-layer {
+  position: fixed;
+  /* 顶部栏高度由 JS 实时写入 --panel-sticky-top，提示始终落在顶栏下方 */
+  top: calc(var(--panel-sticky-top, 136px) + 0.5rem);
+  right: 1.25rem;
+  z-index: 120;
+  /* 屏幕宽度够用时保持固定宽度，只有窄屏才收窄到可用宽度 */
+  width: min(20rem, calc(100vw - 2.5rem));
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  padding: 0.55rem 1rem 0.55rem 0.7rem;
+  background: #212121;
+  border: 2px solid #9a9a9a;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 1px #000000,
+    0 0 0 1px rgba(0, 0, 0, 0.7),
+    0 8px 22px rgba(0, 0, 0, 0.45);
+  /* 初始停在屏幕右侧之外，加上 .toast-in 后由右向左移入；退场时反向滑出 */
+  transform: translateX(calc(100% + 2rem));
+  opacity: 0;
+  transition:
+    transform 0.32s cubic-bezier(0.22, 0.9, 0.28, 1),
+    opacity 0.32s ease;
+}
+.toast-in {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+.toast-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  image-rendering: pixelated;
+}
+
+.toast-body { min-width: 0; }
+
+/* 参考 MC 成就提示：黄色标题 + 浅色正文 */
+.toast-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #ffff55;
+  text-shadow: 1px 1px 0 #000000;
+}
+
+.toast-text {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #e0e0e0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .toast-layer {
+    right: 0.9rem;
+    width: min(20rem, calc(100vw - 1.8rem));
+  }
+}
+
 /* ---------- 日间模式（原浅色配色） ---------- */
 html[data-theme="light"] {
   color-scheme: light;
