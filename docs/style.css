@@ -1877,11 +1877,8 @@ html.keyboard-open .auto-panel {
   max-height: 46vh;
   overflow-x: hidden;
   overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
-  /* 提升为独立合成层，规避 iOS Safari 在带滤镜的弹窗内无法滑动内嵌滚动区 */
-  transform: translateZ(0);
-  overscroll-behavior-y: contain;
+  /* iOS 下避免 -webkit-overflow-scrolling: touch 在内容动态填充后不进入可滚动状态 */
+  -webkit-overflow-scrolling: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
   scrollbar-gutter: auto;
