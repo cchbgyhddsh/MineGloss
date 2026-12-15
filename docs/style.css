@@ -153,6 +153,146 @@
   --font-base: var(--font-pixel);
 }
 
+/* ---------- 像素阶梯框（.px-box） ----------
+   clip-path 直接作用在元素上会连带裁掉整条边框和外阴影，且边框只是直角矩形、
+   切口处无法等宽贴合阶梯。这里把裁切限制到两个伪元素：
+   ::before 画外层（边框色）轮廓，::after 画内缩一层的填充色轮廓，
+   外阴影交给 drop-shadow 跟随阶梯轮廓，边框即可沿切口保持等宽。 */
+.px-box {
+  /* 折角：L 形切口（上/左各 3 格长、1 格厚）；--px-cs 由 JS 按元素高度动态写入，此处为兜底值 */
+  --px-cu: 7px;
+  --px-cs: 2.5px;
+  --px-d: 2;
+  --px-clip-d2: polygon(
+    calc(var(--px-cs) * 3) 0,
+    calc(100% - var(--px-cs) * 3) 0,
+    calc(100% - var(--px-cs) * 3) var(--px-cs),
+    calc(100% - var(--px-cs)) var(--px-cs),
+    calc(100% - var(--px-cs)) calc(var(--px-cs) * 3),
+    100% calc(var(--px-cs) * 3),
+    100% calc(100% - var(--px-cs) * 3),
+    calc(100% - var(--px-cs)) calc(100% - var(--px-cs) * 3),
+    calc(100% - var(--px-cs)) calc(100% - var(--px-cs)),
+    calc(100% - var(--px-cs) * 3) calc(100% - var(--px-cs)),
+    calc(100% - var(--px-cs) * 3) 100%,
+    calc(var(--px-cs) * 3) 100%,
+    calc(var(--px-cs) * 3) calc(100% - var(--px-cs)),
+    var(--px-cs) calc(100% - var(--px-cs)),
+    var(--px-cs) calc(100% - var(--px-cs) * 3),
+    0 calc(100% - var(--px-cs) * 3),
+    0 calc(var(--px-cs) * 3),
+    var(--px-cs) calc(var(--px-cs) * 3),
+    var(--px-cs) var(--px-cs),
+    calc(var(--px-cs) * 3) var(--px-cs)
+  );
+  --px-clip-d3: var(--px-clip-d2);
+  --px-clip-d4: var(--px-clip-d2);
+  --px-inner-d2: var(--px-clip-d2);
+  --px-inner-d3: var(--px-clip-d2);
+  --px-inner-d4: var(--px-clip-d2);
+  --px-w: 2px;                    /* 边框宽度，同时保持原有布局尺寸 */
+  --px-border: var(--border);     /* 边框色 */
+  --px-fill: transparent;         /* 内层背景（颜色或渐变） */
+  --px-inset: none;               /* 内嵌高光/暗边阴影 */
+  --px-drop: none;                /* 外阴影：drop-shadow 链 */
+  --px-clip: var(--px-clip-d2);   /* 外层阶梯轮廓（按 --px-d 选择，默认 2 阶） */
+  --px-inner-clip: var(--px-inner-d2); /* 内层等宽内缩轮廓 */
+  position: relative;
+  isolation: isolate;
+  border: var(--px-w) solid transparent;
+  background: transparent;
+  clip-path: none;
+  box-shadow: none;
+  filter: var(--px-drop, none);
+}
+.px-box::before,
+.px-box::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.px-box::before {
+  inset: calc(-1 * var(--px-w));
+  z-index: -2;
+  background: var(--px-border);
+  clip-path: var(--px-clip);
+  /* 仅保留等宽边框环：四条边带 + 四角 L 形切口块，中间镂空，内层半透明填充才能透出底色。
+     各层向相邻层与内层填充下方多延伸 1px：折角网格与边框宽度常为小数，若让抗锯齿边缘恰好
+     相接，两层半透明叠加会漏出底色，产生偶发接缝；重叠后由上层直接覆盖，接缝消失 */
+  mask-image:
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0);
+  mask-repeat: no-repeat;
+  mask-size:
+    100% calc(var(--px-w) + 1px),
+    100% calc(var(--px-w) + 1px),
+    calc(var(--px-w) + 1px) 100%,
+    calc(var(--px-w) + 1px) 100%,
+    calc(var(--px-cs) * 3 + 2px) calc(var(--px-cs) + 2px),
+    calc(var(--px-cs) + 2px) calc(var(--px-cs) * 3 + 2px),
+    calc(var(--px-cs) * 3 + 2px) calc(var(--px-cs) + 2px),
+    calc(var(--px-cs) + 2px) calc(var(--px-cs) * 3 + 2px),
+    calc(var(--px-cs) * 3 + 2px) calc(var(--px-cs) + 2px),
+    calc(var(--px-cs) + 2px) calc(var(--px-cs) * 3 + 2px),
+    calc(var(--px-cs) * 3 + 2px) calc(var(--px-cs) + 2px),
+    calc(var(--px-cs) + 2px) calc(var(--px-cs) * 3 + 2px);
+  mask-position:
+    0 0,
+    0 100%,
+    0 0,
+    100% 0,
+    calc(var(--px-w) - 1px) calc(var(--px-w) - 1px),
+    calc(var(--px-w) - 1px) calc(var(--px-w) - 1px),
+    calc(100% - var(--px-w) + 1px) calc(var(--px-w) - 1px),
+    calc(100% - var(--px-w) + 1px) calc(var(--px-w) - 1px),
+    calc(var(--px-w) - 1px) calc(100% - var(--px-w) + 1px),
+    calc(var(--px-w) - 1px) calc(100% - var(--px-w) + 1px),
+    calc(100% - var(--px-w) + 1px) calc(100% - var(--px-w) + 1px),
+    calc(100% - var(--px-w) + 1px) calc(100% - var(--px-w) + 1px);
+}
+.px-box::after {
+  inset: 0;
+  z-index: -1;
+  background: var(--px-fill);
+  clip-path: var(--px-inner-clip);
+  box-shadow: var(--px-inset);
+}
+
+/* 已选改动内层：宽屏时不承担外框样式，仅窄屏启用（见窄屏媒体查询） */
+.changes-inner {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.changes-inner.px-box {
+  border-width: 0;
+  filter: none;
+}
+.changes-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 calc(0.85rem + var(--px-w)) calc(0.85rem + var(--px-w));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scrollbar-gutter: auto;
+  margin-bottom: 5px;
+}
+.changes-inner.px-box::before,
+.changes-inner.px-box::after { display: none; }
+
 /* 字体切换：正文切换到系统默认字体，品牌标题保持像素字体 */
 html[data-font="system"] {
   --font-base: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -195,6 +335,11 @@ body {
   font-family: var(--font-base);
   font-size: 16px;
   line-height: 1.6;
+  /* 允许所有英文词在容器内任意位置换行，避免长单词溢出 */
+  overflow-wrap: anywhere;
+  /* 英文按音节断词：仅使用 JS 插入的软连字符，行尾连字符可单独设为半透明，避免两端对齐时间距被拉得过大 */
+  -webkit-hyphens: manual;
+  hyphens: manual;
   /* 正文统一两端对齐（单行文本不受影响） */
   text-align: justify;
   -webkit-font-smoothing: antialiased;
@@ -362,13 +507,16 @@ html[data-theme="dark"] .top-link--github:active { color: #ffffff; }
   width: 34px;
   height: 34px;
   padding: 0;
-  color: var(--accent-deep);
-  background: var(--panel-2);
-  border: 2px solid var(--border-light);
-  clip-path: var(--clip-2);
-  box-shadow:
+  --px-w: 2px;
+  --px-border: var(--border-light);
+  --px-fill: var(--panel-2);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset:
     inset 2px 2px 0 rgba(255, 255, 255, 0.08),
     inset -2px -2px 0 rgba(0, 0, 0, 0.35);
+  color: var(--accent-deep);
 }
 .topbar-toggle svg {
   width: 16px;
@@ -404,7 +552,10 @@ button:focus-visible {
 
 #download-btn,
 #submit-all-btn {
-  clip-path: var(--clip-2);
+  --px-w: 2px;
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
   font-weight: 700;
   font-size: 0.88rem;
   letter-spacing: 0.3px;
@@ -414,34 +565,34 @@ button:focus-visible {
 }
 
 #download-btn {
-  color: #ffffff;
-  background: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  border: 2px solid #1c3f1278;
-  box-shadow:
+  --px-border: #8ade67;
+  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
+  --px-inset:
     inset 2px 2px 0 rgba(255, 255, 255, 0.22),
     inset -2px -2px 0 rgba(0, 0, 0, 0.32);
+  color: #ffffff;
 }
 #download-btn:hover { filter: brightness(1.1); }
 #download-btn:active {
-  box-shadow:
+  --px-inset:
     inset 2px 2px 0 rgba(0, 0, 0, 0.35),
     inset -2px -2px 0 rgba(255, 255, 255, 0.12);
 }
 
 #submit-all-btn {
-  color: #e9e9e9;
-  background: linear-gradient(180deg, #454545 0%, #343434 100%);
-  border: 2px solid #5c5c5c;
-  box-shadow:
+  --px-border: #5c5c5c;
+  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
+  --px-inset:
     inset 2px 2px 0 rgba(255, 255, 255, 0.1),
     inset -2px -2px 0 rgba(0, 0, 0, 0.4);
+  color: #e9e9e9;
 }
 #submit-all-btn:hover {
-  border-color: #7a7a7a;
+  --px-border: #7a7a7a;
   filter: brightness(1.12);
 }
 #submit-all-btn:active {
-  box-shadow:
+  --px-inset:
     inset 2px 2px 0 rgba(0, 0, 0, 0.4),
     inset -2px -2px 0 rgba(255, 255, 255, 0.08);
 }
@@ -456,43 +607,57 @@ button:focus-visible {
 }
 
 .search-box {
+  --px-w: 2px;
+  --px-border: var(--border-light);
+  --px-fill: #0f0f0f;
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
   position: relative;
   display: flex;
   flex: 1 1 auto;
   min-width: 240px;
-  background: #0f0f0f;
-  border: 2px solid var(--border-light);
-  clip-path: var(--clip-2);
-  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
 }
 
-/* 搜索范围下拉菜单会超出搜索框边界，展开时临时取消裁切，避免菜单被阶梯角切掉 */
-.search-box:has(.ms-menu:not([hidden])) { clip-path: none; }
+/* 搜索范围下拉菜单展开时收起焦点外发光与绿色描边，避免菜单被淡绿包裹 */
+.search-box:has(.ms-menu:not([hidden])) {
+  --px-border: var(--border-light);
+  --px-drop: none;
+}
 
 /* 箭头浮在输入框上、不占用文字区域；输入文字接近右侧时由渐变遮罩淡出 */
-.search-box::after {
-  content: "";
+.search-fade {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
   width: 2.4rem;
-  clip-path: var(--clip-2-right);
+  /* 与搜索框内层同形状裁切，避免渐变遮罩盖住右侧折角 */
+  clip-path: var(--px-inner-clip, none);
   background: linear-gradient(90deg, rgba(15, 15, 15, 0) 0%, #0f0f0f 50%);
   pointer-events: none;
   z-index: 1;
 }
 
-.cs-trigger,
-.ms-trigger {
+.cs-trigger {
+  --px-w: 2px;
+  --px-border: var(--border-light);
+  --px-fill: #0f0f0f;
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
   color: var(--text);
-  background: #0f0f0f;
-  border: 2px solid var(--border-light);
-  clip-path: var(--clip-2);
   padding: 0.5rem 0.65rem;
   font-size: 0.88rem;
   font-family: inherit;
-  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
+}
+.ms-trigger {
+  color: var(--text);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.88rem;
+  font-family: inherit;
 }
 
 /* 输入框嵌在容器内，边框与聚焦高亮统一由 .search-box 承担 */
@@ -512,19 +677,22 @@ button:focus-visible {
 }
 .toolbar-inner > .search-box > input::placeholder { color: var(--text-faint); }
 .search-box:focus-within {
-  border-color: var(--accent-light);
-  box-shadow:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.45),
-    0 0 0 2px rgba(108, 195, 73, 0.22);
+  --px-border: var(--accent-light);
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 2px 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(-2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 -2px 0 rgba(108, 195, 73, 0.22));
 }
 
-.cs-trigger:focus,
-.ms-trigger:focus {
+.cs-trigger:focus {
   outline: none;
-  border-color: var(--accent-light);
-  box-shadow:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.45),
-    0 0 0 2px rgba(108, 195, 73, 0.22);
+  --px-border: var(--accent-light);
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 2px 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(-2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 -2px 0 rgba(108, 195, 73, 0.22));
 }
 
 /* ---------- JS 模拟下拉框 ---------- */
@@ -599,18 +767,24 @@ button:focus-visible {
 
 .cs-menu,
 .ms-menu {
+  --px-w: 1px;
+  --px-border: var(--border-light);
+  --px-fill: rgba(15, 15, 15, 0.94);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-drop: none;
+  --px-inset: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+  clip-path: var(--px-clip);
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
   z-index: 60;
   min-width: 100%;
   padding: 0.25rem;
-  background: #1e1e1e;
-  border: 1px solid var(--border-strong);
-  clip-path: var(--clip-2);
-  box-shadow:
-    0 10px 26px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .cs-option {
@@ -621,7 +795,7 @@ button:focus-visible {
   border: none;
   clip-path: var(--clip-2);
   background: transparent;
-  color: var(--text);
+  color: inherit;
   font-family: inherit;
   font-size: 0.85rem;
   text-align: justify;
@@ -641,6 +815,7 @@ button:focus-visible {
 .cs-option.selected::before { visibility: visible; }
 
 .ms-option {
+  color: inherit;
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -686,25 +861,32 @@ main {
 }
 
 #changes-panel {
+  --px-w: 2px;
+  --px-border: var(--border);
+  --px-fill: var(--panel);
+  --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+  --px-inner-clip: var(--px-inner-d3);
+  --px-inset:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.05),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.38);
   flex: 0 0 280px;
   position: sticky;
   /* 由 JS 同步为顶部栏高度，页面滚动时面板保持不动 */
   top: var(--panel-sticky-top, 136px);
-  /* 固定为最大高度，滚动条宽度始终占位、无内容时隐藏滚动条；底部让出固定页脚高度 */
+  /* 固定为最大高度；滚动交给内部 .changes-scroll，外框伪元素保持固定不随内容滚动 */
   height: calc(100vh - var(--panel-sticky-top, 136px) - var(--site-footer-h, 0px) - 1.25rem);
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  background: var(--panel);
-  border: 2px solid var(--border);
-  clip-path: var(--clip-3);
-  box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.05),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.38);
-  padding: 0.85rem;
+  overflow: hidden;
+  border-width: 0;
+  padding: 0;
 }
+#changes-panel.px-box::before { inset: 0; }
+#changes-panel.px-box::after { inset: var(--px-w); }
 
 #changes-panel h2 {
-  margin: 0 0 0.6rem;
+  flex: none;
+  margin: 0;
+  padding: calc(0.85rem + var(--px-w)) calc(0.85rem + var(--px-w)) 0.6rem;
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--accent-deep);
@@ -722,25 +904,34 @@ main {
 }
 
 .change-item {
+  --px-w: 1px;
+  --px-border: var(--border);
+  --px-fill: var(--panel-2);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
   padding: 0.5rem 0.6rem;
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  clip-path: var(--clip-2);
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
 }
 .change-item:hover {
-  background: #333333;
-  border-color: var(--accent-light);
+  --px-fill: #333333;
+  --px-border: var(--accent-light);
 }
 
 /* 条目不在当前滚动区、无法定位时的红色闪烁提示 */
-.change-item.flash-error {
-  animation: change-flash-error 1.2s ease;
+.change-item.flash-error::after {
+  animation: change-flash-error-fill 1.2s ease;
 }
-@keyframes change-flash-error {
-  0%, 100% { background: var(--panel-2); border-color: var(--border); }
-  30% { background: var(--danger-bg); border-color: var(--danger); }
+.change-item.flash-error::before {
+  animation: change-flash-error-border 1.2s ease;
+}
+@keyframes change-flash-error-fill {
+  0%, 100% { background: var(--panel-2); }
+  30% { background: var(--danger-bg); }
+}
+@keyframes change-flash-error-border {
+  0%, 100% { background: var(--border); }
+  30% { background: var(--danger); }
 }
 
 .change-source {
@@ -761,8 +952,8 @@ main {
   font-weight: 700;
 }
 
-/* 滚动定位高亮闪烁 */
-.entry.flash {
+/* 滚动定位高亮闪烁（作用在内层填充上） */
+.entry.flash::after {
   animation: flash 1.2s ease;
 }
 @keyframes flash {
@@ -816,23 +1007,36 @@ main {
   will-change: transform;
 }
 .list-scrollbar-thumb:active { background: rgba(200, 200, 200, 0.5); }
+/* 覆盖在内部滚动容器上的自制滚动条：位置由 JS 同步，不占据布局宽度 */
+.overlay-scrollbar {
+  bottom: auto;
+  height: 0;
+}
+/* 已选改动面板：滑块内移，避免紧贴外框边缘 */
+.overlay-scrollbar--changes .list-scrollbar-thumb {
+  right: 8px;
+}
+.list-scrollbar:not(.active) .list-scrollbar-thumb { pointer-events: none; }
 
 .entry {
+  --px-w: 2px;
+  --px-border: var(--border);
+  --px-fill: var(--panel);
+  --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+  --px-inner-clip: var(--px-inner-d3);
+  --px-inset:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.05),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.38);
   display: flex;
   gap: 1.25rem;
   align-items: flex-start;
   padding: 0.95rem 1.05rem;
   line-height: 1.5;
-  background: var(--panel);
-  border: 2px solid var(--border);
-  clip-path: var(--clip-3);
-  box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.05),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.38);
 }
 .entry:hover {
-  background: #282828;
-  border-color: #454545;
+  --px-fill: #282828;
+  --px-border: #454545;
 }
 
 /* 点阵等宽字体字宽较大，左侧原文多留一些空间，避免英文原文过度折行 */
@@ -855,19 +1059,24 @@ main {
   word-break: break-word;
 }
 
+/* 系统在英文断行处自动添加的连字符：半透明显示，与原文中的连字符区分 */
+.hyph {
+  opacity: 0.4;
+}
+
 .official {
   color: var(--text-dim);
   margin-top: 0.25rem;
   word-break: break-word;
 }
 
-/* 搜索高亮 */
+/* 搜索高亮：外圈改用内嵌描边，避免被 clip-path 裁掉 */
 mark {
   background: rgba(226, 165, 60, 0.26);
   color: #ffd89b;
   clip-path: var(--clip-2);
   padding: 0;
-  box-shadow: 0 0 0 1px rgba(226, 165, 60, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(226, 165, 60, 0.45);
 }
 
 /* ---------- 社区译名 chips ---------- */
@@ -878,30 +1087,32 @@ mark {
 }
 
 .community-item {
+  --px-w: 1px;
+  --px-border: var(--border);
+  --px-fill: var(--panel-2);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.05),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.3);
   display: flex;
   align-items: center;
   gap: 0.55rem;
   padding: 0.45rem 0.7rem;
-  clip-path: var(--clip-2);
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.05),
-    inset -1px -1px 0 rgba(0, 0, 0, 0.3);
   cursor: pointer;
   user-select: none;
 }
 .community-item:hover {
-  background: #333333;
-  border-color: #4c4c4c;
+  --px-fill: #333333;
+  --px-border: #4c4c4c;
 }
 
 .community-item.selected {
-  background: rgba(108, 195, 73, 0.16);
-  border-color: var(--accent-light);
-  box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.06),
-    0 0 0 1px rgba(108, 195, 73, 0.45);
+  --px-fill: rgba(108, 195, 73, 0.16);
+  --px-border: var(--accent-light);
+  --px-inset: inset 1px 1px 0 rgba(255, 255, 255, 0.06);
+  /* 外圈光环不再用多层 drop-shadow：半透明填充会把阴影叠透成实心色块 */
 }
 
 /* 选择框直接沿用搜索框下拉列表的原生复选框样式 */
@@ -935,28 +1146,39 @@ mark {
 }
 
 .community-item .tag {
+  --px-w: 1px;
+  --px-border: transparent;
+  --px-fill: transparent;
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
   font-size: 0.72rem;
   font-weight: 600;
   padding: 0.12rem 0.42rem;
-  clip-path: var(--clip-2);
   white-space: nowrap;
   letter-spacing: 0.2px;
-  border: 1px solid transparent;
 }
 
 .community-item .tag-pending {
+  --px-border: rgba(226, 165, 60, 0.5);
+  --px-fill: var(--amber-bg);
   color: #f0bd6b;
-  background: var(--amber-bg);
-  border-color: rgba(226, 165, 60, 0.5);
 }
 
 .community-item .tag-review {
+  --px-border: rgba(98, 168, 216, 0.5);
+  --px-fill: var(--blue-bg);
   color: #8cc6ea;
-  background: var(--blue-bg);
-  border-color: rgba(98, 168, 216, 0.5);
 }
 
 .community-item .del-btn {
+  --px-w: 1px;
+  --px-border: rgba(207, 90, 82, 0.55);
+  --px-fill: var(--danger-bg);
+  --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+  --px-inner-clip: var(--px-inner-d3);
+  --px-inset: inset -1px -1px 0 rgba(0, 0, 0, 0.3);
   position: relative;
   flex: none;
   width: 22px;
@@ -964,36 +1186,40 @@ mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--danger-bg);
   color: #f0908a;
-  border: 1px solid rgba(207, 90, 82, 0.55);
-  clip-path: var(--clip-3);
   /* 点阵字体的 × 受字体基线影响会偏位，改用 CSS 画叉保证几何居中 */
   font-size: 0;
   line-height: 0;
   padding: 0;
-  box-shadow: inset -1px -1px 0 rgba(0, 0, 0, 0.3);
 }
-.community-item .del-btn::before,
-.community-item .del-btn::after {
+.community-item .del-btn:hover {
+  --px-fill: #c94b43;
+  color: #ffffff;
+}
+.community-item .del-btn:active {
+  --px-inset: inset 1px 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+/* 按钮内的像素 × 图标：按钮两个伪元素已用于阶梯框，叉号改由子元素绘制 */
+.x-mark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.x-mark::before,
+.x-mark::after {
   content: "";
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 10px;
   height: 2px;
   clip-path: var(--clip-1);
   background: currentColor;
 }
-.community-item .del-btn::before { transform: translate(-50%, -50%) rotate(45deg); }
-.community-item .del-btn::after { transform: translate(-50%, -50%) rotate(-45deg); }
-.community-item .del-btn:hover {
-  background: #c94b43;
-  color: #ffffff;
-}
-.community-item .del-btn:active {
-  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.35);
-}
+.x-mark::before { transform: translate(-50%, -50%) rotate(45deg); }
+.x-mark::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.community-item .del-btn .x-mark::before,
+.community-item .del-btn .x-mark::after { width: 10px; }
 
 .community-item .dl-count {
   margin-left: auto;
@@ -1010,47 +1236,62 @@ mark {
   margin-top: 0.55rem;
 }
 
-.submit-row input {
+.submit-row .input-box {
+  --px-w: 2px;
+  --px-border: var(--border-light);
+  --px-fill: #0f0f0f;
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
   flex: 1;
   min-width: 0;
+}
+.submit-row input {
+  display: block;
+  width: 100%;
   color: var(--text);
-  background: #0f0f0f;
-  border: 2px solid var(--border-light);
-  clip-path: var(--clip-2);
+  background: transparent;
+  border: none;
   padding: 0.5rem 0.65rem;
   font-size: 0.88rem;
   font-family: inherit;
-  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: none;
 }
 .submit-row input::placeholder { color: var(--text-faint); }
-.submit-row input:focus {
-  outline: none;
-  border-color: var(--accent-light);
-  box-shadow:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.45),
-    0 0 0 2px rgba(108, 195, 73, 0.22);
+.submit-row input:focus { outline: none; }
+.submit-row .input-box:focus-within {
+  --px-border: var(--accent-light);
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 2px 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(-2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 -2px 0 rgba(108, 195, 73, 0.22));
 }
 
 .submit-own {
+  --px-w: 2px;
+  --px-border: #5c5c5c;
+  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
   color: #fdfdfd;
-  background: linear-gradient(180deg, #454545 0%, #343434 100%);
-  border: 2px solid #5c5c5c;
-  clip-path: var(--clip-2);
   padding: 0.5rem 1rem;
   font-weight: 700;
   font-size: 0.88rem;
   white-space: nowrap;
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
 }
 .submit-own:hover {
-  border-color: var(--accent-light);
+  --px-border: var(--accent-light);
   filter: brightness(1.12);
 }
 .submit-own:active {
-  box-shadow:
+  --px-inset:
     inset 2px 2px 0 rgba(0, 0, 0, 0.4),
     inset -2px -2px 0 rgba(255, 255, 255, 0.08);
 }
@@ -1081,6 +1322,12 @@ mark {
 
 /* ---------- 加载失败提示 ---------- */
 .load-error {
+  --px-w: 2px;
+  --px-border: rgba(226, 165, 60, 0.45);
+  --px-fill: var(--amber-bg);
+  --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+  --px-inner-clip: var(--px-inner-d3);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1089,24 +1336,24 @@ mark {
   margin: 0 0 0.85rem;
   padding: 0.6rem 1rem;
   color: #f0bd6b;
-  background: var(--amber-bg);
-  border: 2px solid rgba(226, 165, 60, 0.45);
-  clip-path: var(--clip-3);
   font-size: 0.85rem;
 }
 .load-error[hidden] { display: none; }
 
 .load-error button {
+  --px-w: 2px;
+  --px-border: #5c5c5c;
+  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
   color: #e9e9e9;
-  background: linear-gradient(180deg, #454545 0%, #343434 100%);
-  border: 2px solid #5c5c5c;
-  clip-path: var(--clip-2);
   padding: 0.3rem 0.8rem;
   font-size: 0.82rem;
   font-weight: 700;
-  box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
 }
 .load-error button:hover { filter: brightness(1.12); }
 
@@ -1195,6 +1442,15 @@ mark {
 .auto-fabs[hidden] { display: none; }
 
 .auto-fab {
+  --px-w: 1px;
+  --px-border: rgba(255, 255, 255, 0.14);
+  --px-fill: rgba(30, 30, 30, 0.6);
+  --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+  --px-inner-clip: var(--px-inner-d3);
+  /* 毛玻璃作用于元素矩形，须在元素本体裁切阶梯轮廓，避免切口外露出背景 */
+  clip-path: var(--px-clip);
+  filter: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1202,16 +1458,10 @@ mark {
   height: 32px;
   padding: 0;
   color: var(--text-dim);
-  background: rgba(30, 30, 30, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  clip-path: var(--clip-3);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
   -webkit-backdrop-filter: blur(12px) saturate(130%);
   backdrop-filter: blur(12px) saturate(130%);
   transition:
     color 0.15s ease,
-    border-color 0.15s ease,
-    background-color 0.15s ease,
     transform 0.22s cubic-bezier(0.4, 0, 0.2, 1),
     opacity 0.18s ease;
 }
@@ -1242,17 +1492,17 @@ mark {
 #font-btn[data-mode="system"] .icon-system { display: block; }
 .auto-fab[hidden] { display: none; }
 .auto-fab:hover {
+  --px-fill: rgba(58, 58, 58, 0.72);
+  --px-border: rgba(255, 255, 255, 0.3);
   color: var(--text);
-  background: rgba(58, 58, 58, 0.72);
-  border-color: rgba(255, 255, 255, 0.3);
 }
 .auto-fab:active {
-  background: rgba(70, 70, 70, 0.82);
+  --px-fill: rgba(70, 70, 70, 0.82);
 }
 .auto-fab.active {
+  --px-fill: rgba(79, 159, 50, 0.28);
+  --px-border: rgba(138, 222, 103, 0.6);
   color: var(--accent-deep);
-  background: rgba(79, 159, 50, 0.28);
-  border-color: rgba(138, 222, 103, 0.6);
 }
 
 /* 底部收起按钮：折叠时仅保留它，图标翻转为展开 */
@@ -1263,39 +1513,41 @@ mark {
   opacity: 0;
   pointer-events: none;
 }
-#auto-fabs.collapsed .auto-fab:nth-child(1) { transition-delay: 0s, 0s, 0s, 0s, 0s; }
-#auto-fabs.collapsed .auto-fab:nth-child(2) { transition-delay: 0s, 0s, 0s, 0.04s, 0.04s; }
-#auto-fabs.collapsed .auto-fab:nth-child(3) { transition-delay: 0s, 0s, 0s, 0.08s, 0.08s; }
-#auto-fabs.collapsed .auto-fab:nth-child(4) { transition-delay: 0s, 0s, 0s, 0.12s, 0.12s; }
-#auto-fabs.collapsed .auto-fab:nth-child(5) { transition-delay: 0s, 0s, 0s, 0.16s, 0.16s; }
-#auto-fabs.collapsed .auto-fab:nth-child(6) { transition-delay: 0s, 0s, 0s, 0.2s, 0.2s; }
+#auto-fabs.collapsed .auto-fab:nth-child(1) { transition-delay: 0s, 0s, 0s; }
+#auto-fabs.collapsed .auto-fab:nth-child(2) { transition-delay: 0s, 0.04s, 0.04s; }
+#auto-fabs.collapsed .auto-fab:nth-child(3) { transition-delay: 0s, 0.08s, 0.08s; }
+#auto-fabs.collapsed .auto-fab:nth-child(4) { transition-delay: 0s, 0.12s, 0.12s; }
+#auto-fabs.collapsed .auto-fab:nth-child(5) { transition-delay: 0s, 0.16s, 0.16s; }
+#auto-fabs.collapsed .auto-fab:nth-child(6) { transition-delay: 0s, 0.2s, 0.2s; }
 /* 折叠后占位区域不遮挡页面点击，仅保留收起按钮可点 */
 #auto-fabs.collapsed { pointer-events: none; }
 #auto-fabs.collapsed .auto-fab-toggle { pointer-events: auto; }
 /* 展开：其余按钮自下而上依次从右侧滑回原位 */
-#auto-fabs:not(.collapsed) .auto-fab:nth-child(1) { transition-delay: 0s, 0s, 0s, 0.2s, 0.2s; }
-#auto-fabs:not(.collapsed) .auto-fab:nth-child(2) { transition-delay: 0s, 0s, 0s, 0.16s, 0.16s; }
-#auto-fabs:not(.collapsed) .auto-fab:nth-child(3) { transition-delay: 0s, 0s, 0s, 0.12s, 0.12s; }
-#auto-fabs:not(.collapsed) .auto-fab:nth-child(4) { transition-delay: 0s, 0s, 0s, 0.08s, 0.08s; }
-#auto-fabs:not(.collapsed) .auto-fab:nth-child(5) { transition-delay: 0s, 0s, 0s, 0.04s, 0.04s; }
-#auto-fabs:not(.collapsed) .auto-fab:nth-child(6) { transition-delay: 0s, 0s, 0s, 0s, 0s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(1) { transition-delay: 0s, 0.2s, 0.2s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(2) { transition-delay: 0s, 0.16s, 0.16s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(3) { transition-delay: 0s, 0.12s, 0.12s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(4) { transition-delay: 0s, 0.08s, 0.08s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(5) { transition-delay: 0s, 0.04s, 0.04s; }
+#auto-fabs:not(.collapsed) .auto-fab:nth-child(6) { transition-delay: 0s, 0s, 0s; }
 #auto-fabs.collapsed .auto-fab-toggle {
+  --px-border: rgba(255, 255, 255, 0.3);
   color: var(--text-dim);
-  border-color: rgba(255, 255, 255, 0.3);
 }
 .auto-fab-toggle .icon-expand { display: none; }
 #auto-fabs.collapsed .auto-fab-toggle .icon-collapse { display: none; }
 #auto-fabs.collapsed .auto-fab-toggle .icon-expand { display: block; }
 
 .auto-panel {
+  --px-w: 1px;
+  --px-border: rgba(255, 255, 255, 0.16);
+  --px-fill: rgba(28, 28, 28, 0.94);
+  --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+  --px-inner-clip: var(--px-inner-d3);
+  --px-drop: drop-shadow(0 12px 34px rgba(0, 0, 0, 0.62));
+  --px-inset: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   width: min(300px, calc(100vw - 2.5rem));
   padding: 0.85rem 0.9rem 0.9rem;
-  background: rgba(28, 28, 28, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  clip-path: var(--clip-3);
-  box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
   -webkit-backdrop-filter: blur(16px) saturate(130%);
   backdrop-filter: blur(16px) saturate(130%);
 }
@@ -1321,6 +1573,12 @@ html.keyboard-open .auto-panel {
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
 }
 .auto-panel-close {
+  --px-w: 1px;
+  --px-border: rgba(255, 255, 255, 0.18);
+  --px-fill: transparent;
+  --px-clip: var(--px-clip-d4);
+  --px-d: 4;
+  --px-inner-clip: var(--px-inner-d4);
   width: 22px;
   height: 22px;
   padding: 0;
@@ -1329,28 +1587,14 @@ html.keyboard-open .auto-panel {
   line-height: 0;
   font-size: 0;
   color: var(--text-dim);
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  clip-path: var(--clip-4);
-  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease;
 }
-.auto-panel-close::before,
-.auto-panel-close::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 9px;
-  height: 2px;
-  clip-path: var(--clip-1);
-  background: currentColor;
-}
-.auto-panel-close::before { transform: translate(-50%, -50%) rotate(45deg); }
-.auto-panel-close::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.auto-panel-close .x-mark::before,
+.auto-panel-close .x-mark::after { width: 9px; }
 .auto-panel-close:hover {
+  --px-fill: rgba(255, 255, 255, 0.1);
+  --px-border: rgba(255, 255, 255, 0.34);
   color: var(--text);
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.34);
 }
 
 .auto-field {
@@ -1359,56 +1603,72 @@ html.keyboard-open .auto-panel {
   font-size: 0.78rem;
   color: var(--text-dim);
 }
-.auto-field span { display: block; margin-bottom: 0.2rem; }
+.auto-field > span:not(.input-box) { display: block; margin-bottom: 0.2rem; }
+.auto-field .input-box {
+  --px-w: 1px;
+  --px-border: rgba(255, 255, 255, 0.18);
+  --px-fill: rgba(12, 12, 12, 0.65);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  display: block;
+}
 .auto-field input {
+  display: block;
   width: 100%;
   color: var(--text);
-  background: rgba(12, 12, 12, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  clip-path: var(--clip-2);
+  background: transparent;
+  border: none;
   padding: 0.35rem 0.55rem;
   font-size: 0.85rem;
   font-family: inherit;
-  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: none;
 }
 .auto-field input::placeholder { color: var(--text-faint); }
-.auto-field input:focus {
-  outline: none;
-  background: rgba(12, 12, 12, 0.85);
-  border-color: var(--accent-light);
-  box-shadow: 0 0 0 2px rgba(108, 195, 73, 0.22);
+.auto-field input:focus { outline: none; }
+.auto-field .input-box:focus-within {
+  --px-fill: rgba(12, 12, 12, 0.85);
+  --px-border: var(--accent-light);
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 2px 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(-2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 -2px 0 rgba(108, 195, 73, 0.22));
 }
 
 .auto-run,
 .auto-toggle,
 .auto-wait button {
+  --px-w: 1px;
+  --px-border: rgba(255, 255, 255, 0.2);
+  --px-fill: rgba(62, 62, 62, 0.55);
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
   width: 100%;
   padding: 0.42rem 0.6rem;
   font-size: 0.82rem;
   font-weight: 700;
-  clip-path: var(--clip-2);
-  border: 1px solid rgba(255, 255, 255, 0.2);
   color: var(--text-dim);
-  background: rgba(62, 62, 62, 0.55);
-  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease;
 }
 .auto-run {
+  --px-border: #1c3f12;
+  --px-fill: linear-gradient(180deg, rgba(87, 171, 56, 0.95) 0%, rgba(63, 138, 42, 0.95) 100%);
   color: #ffffff;
-  background: linear-gradient(180deg, rgba(87, 171, 56, 0.95) 0%, rgba(63, 138, 42, 0.95) 100%);
-  border-color: #1c3f12;
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
 }
 .auto-run:hover,
 .auto-toggle:hover,
-.auto-wait button:hover { background: rgba(80, 80, 80, 0.72); }
-.auto-run:hover { background: linear-gradient(180deg, #61b93f 0%, #47992f 100%); }
+.auto-wait button:hover { --px-fill: rgba(80, 80, 80, 0.72); }
+.auto-run:hover { --px-fill: linear-gradient(180deg, #61b93f 0%, #47992f 100%); }
 .auto-run:disabled { opacity: 0.55; cursor: default; }
 
 .auto-toggle { margin-bottom: 0.5rem; }
 .auto-toggle[aria-pressed="true"] {
+  --px-fill: rgba(226, 165, 60, 0.24);
+  --px-border: rgba(226, 165, 60, 0.6);
   color: #ffd89b;
-  background: rgba(226, 165, 60, 0.24);
-  border-color: rgba(226, 165, 60, 0.6);
 }
 
 .auto-wait {
@@ -1439,22 +1699,19 @@ html.keyboard-open .auto-panel {
 }
 
 /* 批量选取：同一原文有多个候选时闪烁，等待用户点选 */
-.community-item.flash-select {
-  animation: flash-select 0.9s ease-in-out infinite;
+.community-item.flash-select::after {
+  animation: flash-select-fill 0.9s ease-in-out infinite;
 }
-@keyframes flash-select {
-  0%, 100% {
-    background: var(--panel-2);
-    border-color: var(--border);
-    box-shadow:
-      inset 1px 1px 0 rgba(255, 255, 255, 0.05),
-      inset -1px -1px 0 rgba(0, 0, 0, 0.3);
-  }
-  50% {
-    background: var(--flash-select-bg);
-    border-color: var(--amber);
-    box-shadow: 0 0 0 2px rgba(226, 165, 60, 0.35);
-  }
+.community-item.flash-select::before {
+  animation: flash-select-border 0.9s ease-in-out infinite;
+}
+@keyframes flash-select-fill {
+  0%, 100% { background: var(--panel-2); }
+  50% { background: var(--flash-select-bg); }
+}
+@keyframes flash-select-border {
+  0%, 100% { background: var(--border); }
+  50% { background: var(--amber); }
 }
 
 /* ---------- 下载弹窗 ---------- */
@@ -1473,16 +1730,19 @@ html.keyboard-open .auto-panel {
 .modal-overlay[hidden] { display: none; }
 
 .modal {
+  --px-w: 2px;
+  --px-border: var(--border-light);
+  --px-fill: var(--panel);
+  --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+  --px-inner-clip: var(--px-inner-d3);
+  --px-drop: drop-shadow(0 18px 48px rgba(0, 0, 0, 0.7));
+  --px-inset:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.06),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
   width: 100%;
   max-width: 420px;
   padding: 1.1rem 1.15rem 1rem;
-  background: var(--panel);
-  border: 2px solid var(--border-light);
-  clip-path: var(--clip-3);
-  box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.06),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4),
-    0 18px 48px rgba(0, 0, 0, 0.7);
 }
 
 .modal h3 {
@@ -1498,7 +1758,7 @@ html.keyboard-open .auto-panel {
   margin-bottom: 0.7rem;
 }
 
-.modal label > span {
+.modal label > span:not(.input-box) {
   display: block;
   margin-bottom: 0.3rem;
   font-size: 0.82rem;
@@ -1511,24 +1771,36 @@ html.keyboard-open .auto-panel {
   color: var(--text-faint);
 }
 
+.modal .input-box {
+  --px-w: 2px;
+  --px-border: var(--border-light);
+  --px-fill: #0f0f0f;
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
+  --px-inset: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
+  display: block;
+}
 .modal input {
+  display: block;
   width: 100%;
   color: var(--text);
-  background: #0f0f0f;
-  border: 2px solid var(--border-light);
-  clip-path: var(--clip-2);
+  background: transparent;
+  border: none;
   padding: 0.5rem 0.65rem;
   font-size: 0.88rem;
   font-family: inherit;
-  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: none;
 }
 .modal input::placeholder { color: var(--text-faint); }
-.modal input:focus {
-  outline: none;
-  border-color: var(--accent-light);
-  box-shadow:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.45),
-    0 0 0 2px rgba(108, 195, 73, 0.22);
+.modal input:focus { outline: none; }
+.modal .input-box:focus-within {
+  --px-border: var(--accent-light);
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 2px 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(-2px 0 0 rgba(108, 195, 73, 0.22))
+    drop-shadow(0 -2px 0 rgba(108, 195, 73, 0.22));
 }
 
 .modal-error {
@@ -1547,7 +1819,10 @@ html.keyboard-open .auto-panel {
 
 .modal-cancel,
 .modal-confirm {
-  clip-path: var(--clip-2);
+  --px-w: 2px;
+  --px-clip: var(--px-clip-d2);
+  --px-d: 2;
+  --px-inner-clip: var(--px-inner-d2);
   padding: 0.45rem 0.95rem;
   font-size: 0.85rem;
   font-weight: 700;
@@ -1555,22 +1830,22 @@ html.keyboard-open .auto-panel {
 }
 
 .modal-cancel {
-  color: #e9e9e9;
-  background: linear-gradient(180deg, #454545 0%, #343434 100%);
-  border: 2px solid #5c5c5c;
-  box-shadow:
+  --px-border: #5c5c5c;
+  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
+  --px-inset:
     inset 2px 2px 0 rgba(255, 255, 255, 0.1),
     inset -2px -2px 0 rgba(0, 0, 0, 0.4);
+  color: #e9e9e9;
 }
 
 .modal-confirm {
-  color: #ffffff;
-  background: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  border: 2px solid #1c3f12;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
+  --px-border: #8ade67;
+  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
+  --px-inset:
     inset 2px 2px 0 rgba(255, 255, 255, 0.22),
     inset -2px -2px 0 rgba(0, 0, 0, 0.32);
+  color: #ffffff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
 }
 
 .modal-cancel:hover,
@@ -1589,24 +1864,25 @@ html.keyboard-open .auto-panel {
 .submit-preview-list {
   list-style: none;
   margin: 0 0 0.7rem;
-  padding: 0.35rem;
+  padding: 0.35rem 0.65rem 0.35rem 0.35rem;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
   max-height: 46vh;
+  overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  background: #0f0f0f;
-  border: 1px solid var(--border);
-  clip-path: var(--clip-2);
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scrollbar-gutter: auto;
 }
 
 .submit-preview-item {
   cursor: default;
 }
 .submit-preview-item:hover {
-  background: var(--panel-2);
-  border-color: var(--border);
+  --px-fill: var(--panel-2);
+  --px-border: var(--border);
 }
 
 .submit-preview-empty {
@@ -1617,6 +1893,10 @@ html.keyboard-open .auto-panel {
 .submit-preview-empty[hidden] { display: none; }
 
 /* ---------- 滚动条 ---------- */
+#changes-panel::-webkit-scrollbar,
+.changes-inner::-webkit-scrollbar,
+.changes-scroll::-webkit-scrollbar,
+.submit-preview-list::-webkit-scrollbar { display: none; }
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-track { background: #161616; }
 ::-webkit-scrollbar-thumb {
@@ -1716,7 +1996,7 @@ html.keyboard-open .auto-panel {
     font-size: 0.8rem;
   }
   .ms-trigger { padding: 0.15rem 0.3rem; }
-  .search-box::after { width: 2rem; }
+  .search-fade { width: 2rem; }
   .search-box {
     grid-column: 1 / -1;
     width: 100%;
@@ -1839,29 +2119,35 @@ html.keyboard-open .auto-panel {
   #changes-panel {
     position: static;
     padding: 1rem 1.25rem;
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
+    border-width: 0;
+    filter: none;
     scrollbar-gutter: auto;
   }
+  #changes-panel::before,
+  #changes-panel::after { display: none; }
 
   /* 已选改动的上下边距由内层盒子承担，滑动面板保持满幅 */
   .changes-inner {
-    height: 100%;
-    padding: 0.85rem;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    scrollbar-gutter: auto;
-    background: var(--panel);
-    border: 2px solid var(--border);
-    clip-path: var(--clip-3);
-    box-shadow:
+    --px-w: 2px;
+    --px-border: var(--border);
+    --px-fill: var(--panel);
+    --px-clip: var(--px-clip-d3);
+  --px-d: 3;
+    --px-inner-clip: var(--px-inner-d3);
+    --px-inset:
       inset 2px 2px 0 rgba(255, 255, 255, 0.05),
       inset -2px -2px 0 rgba(0, 0, 0, 0.38);
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+  }
+  .changes-inner.px-box::before {
+    display: block;
+    inset: 0;
+  }
+  .changes-inner.px-box::after {
+    display: block;
+    inset: var(--px-w);
   }
 
   /* 隐藏滑动区域（列表与已选改动）的滚动条 */
@@ -1910,18 +2196,24 @@ html.keyboard-open .auto-panel {
 }
 
 .toast {
+  --px-w: 2px;
+  --px-border: #9a9a9a;
+  --px-fill: #212121;
+  --px-clip: var(--px-clip-d4);
+  --px-d: 4;
+  --px-inner-clip: var(--px-inner-d4);
+  --px-inset: inset 0 0 0 1px #000000;
+  --px-drop:
+    drop-shadow(1px 0 0 rgba(0, 0, 0, 0.7))
+    drop-shadow(0 1px 0 rgba(0, 0, 0, 0.7))
+    drop-shadow(-1px 0 0 rgba(0, 0, 0, 0.7))
+    drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.7))
+    drop-shadow(0 8px 22px rgba(0, 0, 0, 0.45));
   display: flex;
   align-items: center;
   gap: 0.7rem;
   width: 100%;
   padding: 0.55rem 1rem 0.55rem 0.7rem;
-  background: #212121;
-  border: 2px solid #9a9a9a;
-  clip-path: var(--clip-4);
-  box-shadow:
-    inset 0 0 0 1px #000000,
-    0 0 0 1px rgba(0, 0, 0, 0.7),
-    0 8px 22px rgba(0, 0, 0, 0.45);
   /* 初始停在屏幕右侧之外，加上 .toast-in 后由右向左移入；退场时反向滑出 */
   transform: translateX(calc(100% + 2rem));
   opacity: 0;
@@ -1970,6 +2262,11 @@ html.keyboard-open .auto-panel {
 
 /* ---------- 按钮提示气泡（替代原生 title，MC 物品提示风格） ---------- */
 .mc-tip {
+  --px-w: 2px;
+  --px-border: #2b0a54;
+  --px-fill: #100010;
+  --px-inset: inset 0 0 0 1px #05000a;
+  --px-drop: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
   position: fixed;
   left: 0;
   top: 0;
@@ -1977,11 +2274,6 @@ html.keyboard-open .auto-panel {
   display: none;
   max-width: min(18rem, calc(100vw - 1rem));
   padding: 0.22rem 0.5rem;
-  background: #100010;
-  border: 2px solid #2b0a54;
-  box-shadow:
-    inset 0 0 0 1px #05000a,
-    0 2px 8px rgba(0, 0, 0, 0.45);
   color: #ffffff;
   font-size: 0.78rem;
   line-height: 1.4;
@@ -2062,31 +2354,31 @@ html[data-theme="light"] #changes-panel h2,
 html[data-theme="light"] .auto-panel-head h3,
 html[data-theme="light"] .modal h3 { text-shadow: none; }
 html[data-theme="light"] .topbar-toggle {
-  box-shadow:
+  --px-inset:
     inset -2px -2px 0 rgba(120, 100, 70, 0.12),
     inset 2px 2px 0 rgba(255, 255, 255, 0.6);
 }
 
 /* 面板与卡片的内嵌高光改为浅色浮雕 */
 html[data-theme="light"] .entry {
-  box-shadow:
+  --px-inset:
     inset -2px -2px 0 rgba(120, 100, 70, 0.08),
     inset 2px 2px 0 rgba(255, 255, 255, 0.7);
 }
 @media (max-width: 640px) {
   html[data-theme="light"] .changes-inner {
-    box-shadow:
+    --px-inset:
       inset -2px -2px 0 rgba(120, 100, 70, 0.08),
       inset 2px 2px 0 rgba(255, 255, 255, 0.7);
   }
 }
 html[data-theme="light"] .entry:hover {
-  background: #f8f4ea;
-  border-color: var(--border);
+  --px-fill: #f8f4ea;
+  --px-border: var(--border);
 }
 @media (min-width: 641px) {
   html[data-theme="light"] #changes-panel {
-    box-shadow:
+    --px-inset:
       inset -2px -2px 0 rgba(120, 100, 70, 0.08),
       inset 2px 2px 0 rgba(255, 255, 255, 0.7);
   }
@@ -2095,93 +2387,98 @@ html[data-theme="light"] .entry:hover {
 /* 按钮 */
 html[data-theme="light"] #download-btn,
 html[data-theme="light"] .modal-confirm {
-  color: #ffffff;
-  background: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  border-color: #1c3f12;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-  box-shadow:
+  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
+  --px-border: #1c3f12;
+  --px-inset:
     inset 2px 2px 0 rgba(255, 255, 255, 0.22),
     inset -2px -2px 0 rgba(0, 0, 0, 0.32);
+  color: #ffffff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
 }
 html[data-theme="light"] #submit-all-btn,
 html[data-theme="light"] .submit-own,
 html[data-theme="light"] .modal-cancel,
 html[data-theme="light"] .load-error button {
-  color: #4a4438;
-  background: #d0d1d4;
-  border-color: #9a917f;
-  text-shadow: none;
-  box-shadow:
+  --px-fill: #d0d1d4;
+  --px-border: #9a917f;
+  --px-inset:
     inset -2px -2px 0 rgba(120, 110, 90, 0.22),
     inset 2px 2px 0 rgba(255, 255, 255, 0.55);
+  color: #4a4438;
+  text-shadow: none;
 }
 html[data-theme="light"] #submit-all-btn:hover,
-html[data-theme="light"] .modal-cancel:hover { border-color: #8a8272; }
+html[data-theme="light"] .modal-cancel:hover { --px-border: #8a8272; }
 
 /* 输入框 / 搜索框 / 下拉 */
 html[data-theme="light"] .search-box,
 html[data-theme="light"] .cs-trigger,
-html[data-theme="light"] .submit-row input,
-html[data-theme="light"] .modal input {
-  background: #fbf8f1;
-  border-color: #c9bfa9;
-  box-shadow: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
+html[data-theme="light"] .submit-row .input-box,
+html[data-theme="light"] .modal .input-box {
+  --px-fill: #fbf8f1;
+  --px-border: #c9bfa9;
+  --px-inset: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
 }
-html[data-theme="light"] .search-box::after {
+html[data-theme="light"] .search-fade {
   background: linear-gradient(90deg, rgba(251, 248, 241, 0) 0%, #fbf8f1 50%);
 }
 html[data-theme="light"] .search-box:focus-within,
 html[data-theme="light"] .cs-trigger:focus {
-  border-color: #7cb97c;
-  box-shadow:
-    inset 1px 1px 0 rgba(120, 100, 70, 0.08),
-    0 0 0 2px rgba(124, 185, 124, 0.28);
+  --px-border: #7cb97c;
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(124, 185, 124, 0.28))
+    drop-shadow(0 2px 0 rgba(124, 185, 124, 0.28))
+    drop-shadow(-2px 0 0 rgba(124, 185, 124, 0.28))
+    drop-shadow(0 -2px 0 rgba(124, 185, 124, 0.28));
 }
-html[data-theme="light"] .submit-row input:focus,
-html[data-theme="light"] .modal input:focus {
-  border-color: #7cb97c;
-  box-shadow:
-    inset 1px 1px 0 rgba(120, 100, 70, 0.08),
-    0 0 0 2px rgba(124, 185, 124, 0.25);
+html[data-theme="light"] .search-box:has(.ms-menu:not([hidden])) {
+  --px-border: #c9bfa9;
+  --px-drop: none;
+}
+html[data-theme="light"] .submit-row .input-box:focus-within,
+html[data-theme="light"] .modal .input-box:focus-within {
+  --px-border: #7cb97c;
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(124, 185, 124, 0.25))
+    drop-shadow(0 2px 0 rgba(124, 185, 124, 0.25))
+    drop-shadow(-2px 0 0 rgba(124, 185, 124, 0.25))
+    drop-shadow(0 -2px 0 rgba(124, 185, 124, 0.25));
 }
 html[data-theme="light"] .cs-menu,
 html[data-theme="light"] .ms-menu {
-  background: rgba(247, 243, 235, 0.97);
-  border-color: rgba(201, 191, 169, 0.8);
-  box-shadow:
-    0 10px 26px rgba(90, 80, 60, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --px-fill: rgba(251, 248, 241, 0.94);
+  --px-border: #c9bfa9;
+  --px-drop: none;
+  --px-inset: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
 }
 html[data-theme="light"] .cs-option:hover,
 html[data-theme="light"] .ms-option:hover { background: rgba(201, 191, 169, 0.25); }
 
 /* 已选改动与搜索高亮 */
 html[data-theme="light"] .change-item:hover {
-  background: #efe9dc;
-  border-color: #7cb97c;
+  --px-fill: #efe9dc;
+  --px-border: #7cb97c;
 }
 html[data-theme="light"] mark {
   background: rgba(217, 154, 69, 0.32);
   color: #5a3d15;
-  box-shadow: 0 0 0 1px rgba(217, 154, 69, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(217, 154, 69, 0.4);
 }
 
 /* 社区译名 */
 html[data-theme="light"] .community-item {
-  box-shadow:
+  --px-inset:
     inset -2px -2px 0 rgba(120, 100, 70, 0.06),
     inset 1px 1px 0 rgba(255, 255, 255, 0.6);
 }
 html[data-theme="light"] .community-item:hover {
-  background: #efe9dc;
-  border-color: var(--border);
+  --px-fill: #efe9dc;
+  --px-border: var(--border);
 }
 html[data-theme="light"] .community-item.selected {
-  background: #e8f2e3;
-  border-color: #7cb97c;
-  box-shadow:
-    inset -2px -2px 0 rgba(100, 130, 100, 0.12),
-    0 0 0 1px #7cb97c;
+  --px-fill: #e8f2e3;
+  --px-border: #7cb97c;
+  --px-inset: inset -2px -2px 0 rgba(100, 130, 100, 0.12);
 }
 html[data-theme="light"] .entry:hover .community-item .diff,
 html[data-theme="light"] .entry:focus-within .community-item .diff,
@@ -2192,12 +2489,12 @@ html[data-theme="light"] .entry:focus-within .community-item .diff mark {
 html[data-theme="light"] .community-item .tag-pending { color: #a06a1f; }
 html[data-theme="light"] .community-item .tag-review { color: #4a7298; }
 html[data-theme="light"] .community-item .del-btn {
+  --px-border: rgba(207, 115, 115, 0.5);
+  --px-inset: inset -1px -1px 0 rgba(120, 80, 80, 0.12);
   color: #a84f4f;
-  border-color: rgba(207, 115, 115, 0.5);
-  box-shadow: inset -1px -1px 0 rgba(120, 80, 80, 0.12);
 }
 html[data-theme="light"] .community-item .del-btn:hover {
-  background: #cf7373;
+  --px-fill: #cf7373;
   color: #ffffff;
 }
 
@@ -2218,82 +2515,81 @@ html[data-theme="light"] #site-footer:not(.collapsed) {
 
 /* 右下角悬浮按钮与悬浮窗 */
 html[data-theme="light"] .auto-fab {
-  background: rgba(244, 239, 230, 0.62);
-  border-color: rgba(201, 191, 169, 0.65);
-  box-shadow: 0 2px 10px rgba(90, 80, 60, 0.12);
+  --px-fill: rgba(244, 239, 230, 0.62);
+  --px-border: rgba(201, 191, 169, 0.65);
 }
 html[data-theme="light"] .auto-fab:hover {
-  background: rgba(252, 249, 242, 0.85);
-  border-color: rgba(160, 150, 128, 0.65);
+  --px-fill: rgba(252, 249, 242, 0.85);
+  --px-border: rgba(160, 150, 128, 0.65);
 }
-html[data-theme="light"] .auto-fab:active { background: rgba(236, 230, 217, 0.9); }
+html[data-theme="light"] .auto-fab:active { --px-fill: rgba(236, 230, 217, 0.9); }
 html[data-theme="light"] .auto-fab.active {
+  --px-fill: rgba(168, 213, 168, 0.5);
+  --px-border: rgba(110, 160, 110, 0.6);
   color: var(--accent-deep);
-  background: rgba(168, 213, 168, 0.5);
-  border-color: rgba(110, 160, 110, 0.6);
 }
 html[data-theme="light"] #auto-fabs.collapsed .auto-fab-toggle {
-  border-color: rgba(160, 150, 128, 0.6);
+  --px-border: rgba(160, 150, 128, 0.6);
 }
 html[data-theme="light"] .auto-panel {
-  background: rgba(247, 243, 235, 0.92);
-  border-color: rgba(140, 130, 108, 0.6);
-  box-shadow:
-    0 12px 34px rgba(70, 60, 45, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --px-fill: rgba(247, 243, 235, 0.92);
+  --px-border: rgba(140, 130, 108, 0.6);
+  --px-drop: drop-shadow(0 12px 34px rgba(70, 60, 45, 0.18));
+  --px-inset: inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
-html[data-theme="light"] .auto-panel-close { border-color: rgba(201, 191, 169, 0.7); }
+html[data-theme="light"] .auto-panel-close { --px-border: rgba(201, 191, 169, 0.7); }
 html[data-theme="light"] .auto-panel-close:hover {
-  background: rgba(201, 191, 169, 0.2);
-  border-color: rgba(160, 150, 128, 0.7);
+  --px-fill: rgba(201, 191, 169, 0.2);
+  --px-border: rgba(160, 150, 128, 0.7);
 }
-html[data-theme="light"] .auto-field input {
-  background: rgba(255, 253, 249, 0.8);
-  border-color: rgba(201, 191, 169, 0.7);
+html[data-theme="light"] .auto-field .input-box {
+  --px-fill: rgba(255, 253, 249, 0.8);
+  --px-border: rgba(201, 191, 169, 0.7);
 }
-html[data-theme="light"] .auto-field input:focus {
-  background: #fffdf9;
-  border-color: #7cb97c;
-  box-shadow: 0 0 0 2px rgba(124, 185, 124, 0.25);
+html[data-theme="light"] .auto-field .input-box:focus-within {
+  --px-fill: #fffdf9;
+  --px-border: #7cb97c;
+  --px-drop:
+    drop-shadow(2px 0 0 rgba(124, 185, 124, 0.25))
+    drop-shadow(0 2px 0 rgba(124, 185, 124, 0.25))
+    drop-shadow(-2px 0 0 rgba(124, 185, 124, 0.25))
+    drop-shadow(0 -2px 0 rgba(124, 185, 124, 0.25));
 }
 html[data-theme="light"] .auto-run,
 html[data-theme="light"] .auto-toggle,
 html[data-theme="light"] .auto-wait button {
+  --px-fill: rgba(233, 227, 214, 0.7);
+  --px-border: rgba(160, 150, 128, 0.55);
   color: #4a4438;
-  background: rgba(233, 227, 214, 0.7);
-  border-color: rgba(160, 150, 128, 0.55);
 }
 html[data-theme="light"] .auto-run {
+  --px-fill: linear-gradient(180deg, rgba(87, 171, 56, 0.95) 0%, rgba(63, 138, 42, 0.95) 100%);
+  --px-border: #1c3f12;
   color: #ffffff;
-  background: linear-gradient(180deg, rgba(87, 171, 56, 0.95) 0%, rgba(63, 138, 42, 0.95) 100%);
-  border-color: #1c3f12;
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
 }
 html[data-theme="light"] .auto-run:hover,
 html[data-theme="light"] .auto-toggle:hover,
-html[data-theme="light"] .auto-wait button:hover { background: rgba(240, 235, 224, 0.85); }
-html[data-theme="light"] .auto-run:hover { background: linear-gradient(180deg, #61b93f 0%, #47992f 100%); }
+html[data-theme="light"] .auto-wait button:hover { --px-fill: rgba(240, 235, 224, 0.85); }
+html[data-theme="light"] .auto-run:hover { --px-fill: linear-gradient(180deg, #61b93f 0%, #47992f 100%); }
 html[data-theme="light"] .auto-toggle[aria-pressed="true"] {
+  --px-fill: rgba(243, 227, 184, 0.7);
+  --px-border: rgba(217, 154, 69, 0.6);
   color: #7a5a20;
-  background: rgba(243, 227, 184, 0.7);
-  border-color: rgba(217, 154, 69, 0.6);
 }
 
 /* 弹窗 */
 html[data-theme="light"] .modal-overlay { background: rgba(40, 45, 50, 0.35); }
 html[data-theme="light"] .modal {
-  border-color: #d3d6d9;
-  box-shadow:
+  --px-border: #d3d6d9;
+  --px-drop: drop-shadow(0 18px 48px rgba(45, 50, 55, 0.25));
+  --px-inset:
     inset -2px -2px 0 rgba(120, 100, 70, 0.08),
-    inset 2px 2px 0 rgba(255, 255, 255, 0.7),
-    0 18px 48px rgba(45, 50, 55, 0.25);
+    inset 2px 2px 0 rgba(255, 255, 255, 0.7);
 }
 html[data-theme="light"] .modal-error,
 html[data-theme="light"] .submit-warning { color: #a84f4f; }
-html[data-theme="light"] .submit-preview-list {
-  background: #fbfcfd;
-  border-color: #d3d6d9;
-}
+
 
 /* 滚动条 */
 html[data-theme="light"] ::-webkit-scrollbar-track { background: #efe9dc; }

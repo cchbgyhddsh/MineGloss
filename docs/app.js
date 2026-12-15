@@ -65,6 +65,108 @@ function escapeHtml(s) {
   }[c]));
 }
 
+// ---------- 英文断词：为两端对齐时过大的单词间距提供拆分机会 ----------
+// 浏览器 hyphens:auto 不会拆分首字母大写的英文单词，这里按 en-US 断词规则插入软连字符（U+00AD），
+// 由浏览器在行尾按需断行并显示连字符；软连字符外包一层 span 便于样式控制（半透明显示系统添加的连字符）；
+// 该字符不可见且复制时会被移除，不影响复制内容
+const SOFT_HYPHEN = '\u00AD';
+const HYPHEN_BREAK = `<span class="hyph">${SOFT_HYPHEN}</span>`;
+const hyphenator = window.Hypher && window.HyphenationEnUs
+  ? new window.Hypher(window.HyphenationEnUs)
+  : null;
+const hyphenWordCache = new Map();
+
+function hyphenateWord(word) {
+  let cached = hyphenWordCache.get(word);
+  if (cached !== undefined) return cached;
+  let result = word;
+  if (hyphenator && word.length >= 5) {
+    const parts = hyphenator.hyphenate(word);
+    if (parts.length > 1) result = parts.join(HYPHEN_BREAK);
+  }
+  hyphenWordCache.set(word, result);
+  return result;
+}
+
+// 仅处理 HTML 中的文本片段：跳过标签、实体和已含软连字符的文本，避免破坏高亮标记
+function hyphenateHtml(html) {
+  if (!hyphenator || !html) return html;
+  return html.split(/(<[^>]*>)/g).map(part => {
+    if (!part || part[0] === '<' || part.includes(SOFT_HYPHEN)) return part;
+    return part.split(/(&[#A-Za-z0-9]+;)/g).map(seg => (
+      seg && seg[0] !== '&' ? seg.replace(/[A-Za-z]{5,}/g, hyphenateWord) : seg
+    )).join('');
+  }).join('');
+}
+
+document.addEventListener('copy', e => {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !e.clipboardData) return;
+  const text = selection.toString();
+  if (!text.includes(SOFT_HYPHEN)) return;
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', text.replace(/\u00AD/g, ''));
+});
+
+// ---------- 折角尺寸分组：a/b/c 固定值 + 滑动区元素按宽度自适应 ----------
+const PX_BOX_FOLD_A = '2.5px'; // 卡片、已选改动外框、各类弹窗等大容器
+const PX_BOX_FOLD_B = '1.5px';   // 窄屏折叠按钮、右下角悬浮按钮
+const PX_BOX_FOLD_C = '2px'; // 其余按钮、输入框、选择框
+const PX_BOX_WIDTH_RATIO = 0.01; // 滑动区元素：每格约为宽度的 1%
+const PX_BOX_WIDTH_MIN = 1.25;   // 滑动区元素最小 1.25px
+const PX_BOX_WIDTH_MAX = 2.5;    // 滑动区元素最大 2.5px（与 a 对齐）
+const PX_BOX_GROUP_A = '.entry, #changes-panel, .changes-inner, .modal, .auto-panel, .toast, .load-error';
+const PX_BOX_GROUP_B = '#topbar-toggle, .auto-fab, .mc-tip, .del-btn, .auto-panel-close';
+const PX_BOX_GROUP_C = 'button, .input-box, .search-box, .cs-trigger, .cs-menu, .ms-menu';
+
+function pxBoxCellValue(el) {
+  if (el.matches(PX_BOX_GROUP_B)) return PX_BOX_FOLD_B;
+  if (el.matches(PX_BOX_GROUP_A)) return PX_BOX_FOLD_A;
+  if (el.matches(PX_BOX_GROUP_C)) return PX_BOX_FOLD_C;
+  // 滑动区其余元素（社区译名 chip、标签、已选改动条目）：按宽度决定
+  const w = el.getBoundingClientRect().width;
+  const cell = Math.max(PX_BOX_WIDTH_MIN, Math.min(PX_BOX_WIDTH_MAX, w * PX_BOX_WIDTH_RATIO));
+  return (Math.round(cell * 100) / 100) + 'px';
+}
+function applyPxBoxCell(el) {
+  const value = pxBoxCellValue(el);
+  if (el.style.getPropertyValue('--px-cs') !== value) el.style.setProperty('--px-cs', value);
+}
+
+const trackedPxBoxes = new Set();
+const pxBoxResizeObserver = new ResizeObserver(entries => {
+  for (const entry of entries) applyPxBoxCell(entry.target);
+});
+function trackPxBox(el) {
+  if (!el.classList || !el.classList.contains('px-box') || trackedPxBoxes.has(el)) return;
+  trackedPxBoxes.add(el);
+  applyPxBoxCell(el);
+  pxBoxResizeObserver.observe(el);
+}
+function untrackPxBox(el) {
+  if (!trackedPxBoxes.has(el)) return;
+  trackedPxBoxes.delete(el);
+  pxBoxResizeObserver.unobserve(el);
+}
+function trackPxBoxTree(node) {
+  if (node.nodeType !== 1) return;
+  trackPxBox(node);
+  node.querySelectorAll('.px-box').forEach(trackPxBox);
+}
+function untrackPxBoxTree(node) {
+  if (node.nodeType !== 1) return;
+  untrackPxBox(node);
+  node.querySelectorAll('.px-box').forEach(untrackPxBox);
+}
+document.querySelectorAll('.px-box').forEach(trackPxBox);
+// 动态创建 / 虚拟列表卸载的折角元素自动纳入或移出监听
+new MutationObserver(mutations => {
+  for (const m of mutations) {
+    for (const node of m.removedNodes) untrackPxBoxTree(node);
+    for (const node of m.addedNodes) trackPxBoxTree(node);
+  }
+}).observe(document.body, { childList: true, subtree: true });
+
 // ---------- 右上角消息提示：替代原生 alert，像素风浮层，3 秒后自动退场 ----------
 const TOAST_ICONS = { success: './images/accept.png', error: './images/fail.png', info: './images/log.png' };
 const TOAST_TITLES = { success: '成功', error: '失败', info: '提示' };
@@ -86,7 +188,7 @@ function showToast(message, type = 'info') {
   const layer = document.getElementById('toast-layer');
   if (!layer) return;
   const el = document.createElement('div');
-  el.className = 'toast';
+  el.className = 'toast px-box';
   el.setAttribute('role', 'status');
   el.innerHTML = `<img class="toast-icon" src="${TOAST_ICONS[next.type]}" alt="" aria-hidden="true">`
     + '<div class="toast-body">'
@@ -127,8 +229,8 @@ function hideToast() {
 // ---------- 按钮提示气泡：替代原生 title，MC 物品提示风格 ----------
 // 文字来源优先 data-tip，其次 aria-label；初始化时把 title 转成 data-tip，关闭浏览器原生提示
 const TIP_SELECTOR = '[data-tip], button[aria-label], a[aria-label]';
-const TIP_OFFSET_X = 14; // 气泡相对光标的水平偏移
-const TIP_OFFSET_Y = 16; // 气泡相对光标的垂直偏移
+const TIP_OFFSET_X = 6; // 气泡相对光标的水平偏移
+const TIP_OFFSET_Y = 8; // 气泡相对光标的垂直偏移
 const TIP_EDGE = 8;      // 气泡与视口边缘的最小距离
 let tipEl = null;
 let tipTarget = null;
@@ -152,7 +254,7 @@ function showTip(target, x, y) {
   if (!text) return;
   if (!tipEl) {
     tipEl = document.createElement('div');
-    tipEl.className = 'mc-tip';
+    tipEl.className = 'mc-tip px-box';
     document.body.appendChild(tipEl);
   }
   tipTarget = target;
@@ -216,15 +318,15 @@ if (window.matchMedia('(hover: hover)').matches) {
 }
 
 function highlight(text, field) {
-  if (!currentQuery) return escapeHtml(text);
+  if (!currentQuery) return hyphenateHtml(escapeHtml(text));
   // 不在搜索范围内的字段不做高亮，保持结果与筛选范围一致
-  if (field && !searchScopes.has(field)) return escapeHtml(text);
+  if (field && !searchScopes.has(field)) return hyphenateHtml(escapeHtml(text));
   const safe = escapeHtml(text);
   const esc = currentQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   try {
-    return safe.replace(new RegExp(esc, 'gi'), m => `<mark>${m}</mark>`);
+    return hyphenateHtml(safe.replace(new RegExp(esc, 'gi'), m => `<mark>${m}</mark>`));
   } catch {
-    return safe;
+    return hyphenateHtml(safe);
   }
 }
 
@@ -491,10 +593,10 @@ function communityItemHtml(entryId, c, official) {
   let tagHtml = '';
   if (c.state === 'pending' || c.state === 'review') {
     const pending = c.state === 'pending';
-    tagHtml = `<span class="tag ${pending ? 'tag-pending' : 'tag-review'}">${pending ? '待提交' : '待审核'}</span>`;
-    if (pending) tagHtml += '<button type="button" class="del-btn" data-tip="删除">×</button>';
+    tagHtml = `<span class="tag px-box ${pending ? 'tag-pending' : 'tag-review'}">${pending ? '待提交' : '待审核'}</span>`;
+    if (pending) tagHtml += '<button type="button" class="del-btn px-box" data-tip="删除"><span class="x-mark" aria-hidden="true"></span></button>';
   }
-  return `<div class="community-item${selected}"`
+  return `<div class="community-item px-box${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
     + `<input type="checkbox" class="check" tabindex="-1" aria-hidden="true"${selected ? ' checked' : ''}>`
     + `<span class="text">${communityTextHtml(c.translation, official || '')}</span>`
@@ -512,7 +614,7 @@ function buildCommunityItem(entryId, c) {
 
 function buildEntry(e) {
   const li = document.createElement('li');
-  li.className = 'entry';
+  li.className = 'entry px-box';
   li.dataset.entryId = e.id;
 
   const community = (e.community || []).slice().sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
@@ -526,8 +628,8 @@ function buildEntry(e) {
     <div class="entry-right">
       <div class="choices">${community.map(c => communityItemHtml(e.id, c, e.official)).join('')}</div>
       <div class="submit-row">
-        <input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" value="${escapeHtml(draft)}">
-        <button type="button" class="submit-own">确定</button>
+        <span class="input-box px-box"><input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" value="${escapeHtml(draft)}"></span>
+        <button type="button" class="submit-own px-box">确定</button>
       </div>
     </div>`;
   return li;
@@ -820,11 +922,11 @@ function renderChangesPanel() {
     const entry = findEntry(entry_id);
     if (!entry) continue;
     const li = document.createElement('li');
-    li.className = 'change-item';
+    li.className = 'change-item px-box';
     li.dataset.entryId = entry_id;
     li.innerHTML = `
-      <div class="change-source">${escapeHtml(entry.source)}</div>
-      <div class="change-arrow">${escapeHtml(entry.official)} → <strong>${escapeHtml(translation)}</strong></div>
+      <div class="change-source">${hyphenateHtml(escapeHtml(entry.source))}</div>
+      <div class="change-arrow">${hyphenateHtml(escapeHtml(entry.official))} → <strong>${hyphenateHtml(escapeHtml(translation))}</strong></div>
     `;
     list.appendChild(li);
   }
@@ -1135,6 +1237,105 @@ scrollbarResizeObserver.observe(document.getElementById('entries-section'));
 scrollbarResizeObserver.observe(document.body);
 window.addEventListener('resize', () => requestAnimationFrame(updateListScrollbar));
 
+// 通用内部滚动容器自制滚动条：覆盖在容器右侧，不占布局宽度
+function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extraClass = '') {
+  const track = document.createElement('div');
+  track.className = 'list-scrollbar overlay-scrollbar' + (extraClass ? ' ' + extraClass : '');
+  track.setAttribute('aria-hidden', 'true');
+  track.style.zIndex = String(zIndex);
+  const thumb = document.createElement('div');
+  thumb.className = 'list-scrollbar-thumb';
+  track.appendChild(thumb);
+  document.body.appendChild(track);
+
+  let drag = null;
+  let rafId = 0;
+
+  function update() {
+    const el = getScrollEl();
+    if (!el) { track.classList.remove('active'); return; }
+    const rect = el.getBoundingClientRect();
+    const view = el.clientHeight;
+    const total = el.scrollHeight;
+    const maxScroll = Math.max(0, total - view);
+    const trackH = Math.max(0, view - 16);
+    const visible = view > 0 && rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight
+      && rect.right > 0 && rect.left < window.innerWidth;
+    if (!visible || total <= view + 4 || trackH < 40) {
+      track.classList.remove('active');
+      return;
+    }
+    track.style.top = rect.top + 'px';
+    track.style.right = (window.innerWidth - rect.right) + 'px';
+    track.classList.add('active');
+    const thumbH = Math.max(36, Math.round(trackH * view / total));
+    const maxTravel = Math.max(1, trackH - thumbH);
+    const top = 8 + (maxScroll > 0 ? (el.scrollTop / maxScroll) * maxTravel : 0);
+    thumb.style.height = thumbH + 'px';
+    thumb.style.transform = `translateY(${top}px)`;
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => { rafId = 0; update(); });
+  }
+
+  thumb.addEventListener('pointerdown', (e) => {
+    const el = getScrollEl();
+    if (!el) return;
+    e.preventDefault();
+    const trackH = Math.max(0, el.clientHeight - 16);
+    const thumbH = thumb.offsetHeight || 36;
+    drag = {
+      el,
+      startY: e.clientY,
+      startScroll: el.scrollTop,
+      maxTravel: Math.max(1, trackH - thumbH),
+      maxScroll: Math.max(0, el.scrollHeight - el.clientHeight)
+    };
+    thumb.setPointerCapture(e.pointerId);
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.startY;
+    drag.el.scrollTop = drag.startScroll + (dy / drag.maxTravel) * drag.maxScroll;
+  });
+  const endDrag = () => { drag = null; };
+  thumb.addEventListener('pointerup', endDrag);
+  thumb.addEventListener('pointercancel', endDrag);
+
+  const ro = new ResizeObserver(schedule);
+  for (const el of scrollEls) {
+    if (!el) continue;
+    el.addEventListener('scroll', schedule, { passive: true });
+    ro.observe(el);
+  }
+  const mo = new MutationObserver(schedule);
+  for (const el of contentEls) {
+    if (el) mo.observe(el, { childList: true, subtree: true, characterData: true });
+  }
+  window.addEventListener('resize', schedule);
+  window.addEventListener('scroll', schedule, true);
+  if (typeof NARROW_LAYOUT !== 'undefined') NARROW_LAYOUT.addEventListener('change', schedule);
+  schedule();
+}
+
+const changesScrollEl = document.getElementById('changes-scroll');
+const changesListEl = document.getElementById('changes-list');
+const submitModalListEl = document.getElementById('submit-modal-list');
+if (changesScrollEl) {
+  createOverlayScrollbar(
+    () => changesScrollEl,
+    [changesScrollEl],
+    [changesListEl || changesScrollEl],
+    65,
+    'overlay-scrollbar--changes'
+  );
+}
+if (submitModalListEl) {
+  createOverlayScrollbar(() => submitModalListEl, [submitModalListEl], [submitModalListEl], 110);
+}
+
 
 // 宽窄屏切换：条目宽度与高度估算都按旧布局算的，
 // 直接沿用旧状态会位置错乱，需要按锚点条目重建窗口并重新对齐
@@ -1313,10 +1514,10 @@ function promptSubmitConfirm(pending) {
     const entry = findEntry(entryId);
     if (!entry) continue;
     const li = document.createElement('li');
-    li.className = 'change-item submit-preview-item';
+    li.className = 'change-item submit-preview-item px-box';
     li.innerHTML = `
-      <div class="change-source">${escapeHtml(entry.source)}</div>
-      <div class="change-arrow">${escapeHtml(entry.official)} → ${translations.map(t => `<strong>${escapeHtml(t)}</strong>`).join(' / ')}</div>
+      <div class="change-source">${hyphenateHtml(escapeHtml(entry.source))}</div>
+      <div class="change-arrow">${hyphenateHtml(escapeHtml(entry.official))} → ${translations.map(t => `<strong>${hyphenateHtml(escapeHtml(t))}</strong>`).join(' / ')}</div>
     `;
     list.appendChild(li);
   }
