@@ -236,6 +236,8 @@ let tipEl = null;
 let tipTarget = null;
 let tipW = 0; // 气泡尺寸在显示时缓存，跟随鼠标时不再重复测量
 let tipH = 0;
+let tipX = 0; // 气泡当前锚点坐标（气泡坐标系原点，触摸时为手指上方）
+let tipY = 0;
 
 function initTooltips() {
   document.querySelectorAll('[title]').forEach(el => {
@@ -265,11 +267,14 @@ function showTip(target, x, y) {
   tipW = tipEl.offsetWidth;
   tipH = tipEl.offsetHeight;
   if (typeof x === 'number' && typeof y === 'number') {
-    placeTip(x, y);
+    tipX = x;
+    tipY = y;
   } else {
     const rect = target.getBoundingClientRect();
-    placeTip(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    tipX = rect.left + rect.width / 2;
+    tipY = rect.top + rect.height / 2;
   }
+  placeTip(tipX, tipY);
 }
 
 // 跟随光标：默认落在光标右下方，右侧或下方空间不足时翻到另一侧，并始终夹在视口内
@@ -290,6 +295,19 @@ function hideTip() {
   tipTouchTimer = 0;
   tipTarget = null;
   if (tipEl) tipEl.classList.remove('is-open');
+}
+
+// 右下角等按钮切换后会更新 data-tip / aria-label，气泡仍显示时同步刷新文字与位置
+function refreshTip() {
+  if (!tipTarget || !tipEl || !tipEl.classList.contains('is-open')) return;
+  if (!tipTarget.isConnected) { hideTip(); return; }
+  const text = tipText(tipTarget);
+  if (!text) { hideTip(); return; }
+  if (tipEl.textContent === text) return;
+  tipEl.textContent = text;
+  tipW = tipEl.offsetWidth;
+  tipH = tipEl.offsetHeight;
+  placeTip(tipX, tipY);
 }
 
 // 触摸屏点按也显示提示：气泡放在手指上方，短暂停留后自动收起；
@@ -329,6 +347,11 @@ document.addEventListener('click', () => {
   if (touchTipGuard()) return;
   hideTip();
 }, true);
+document.addEventListener('click', () => {
+  if (!tipTarget) return;
+  refreshTip();
+  setTimeout(refreshTip, 0);
+});
 if (window.matchMedia('(hover: hover)').matches) {
   document.addEventListener('mouseover', e => {
     if (touchTipGuard()) return;
