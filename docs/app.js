@@ -124,6 +124,97 @@ function hideToast() {
   setTimeout(finish, TOAST_EXIT_FALLBACK);
 }
 
+// ---------- 按钮提示气泡：替代原生 title，MC 物品提示风格 ----------
+// 文字来源优先 data-tip，其次 aria-label；初始化时把 title 转成 data-tip，关闭浏览器原生提示
+const TIP_SELECTOR = '[data-tip], button[aria-label], a[aria-label]';
+const TIP_OFFSET_X = 14; // 气泡相对光标的水平偏移
+const TIP_OFFSET_Y = 16; // 气泡相对光标的垂直偏移
+const TIP_EDGE = 8;      // 气泡与视口边缘的最小距离
+let tipEl = null;
+let tipTarget = null;
+let tipW = 0; // 气泡尺寸在显示时缓存，跟随鼠标时不再重复测量
+let tipH = 0;
+
+function initTooltips() {
+  document.querySelectorAll('[title]').forEach(el => {
+    if (!el.dataset.tip) el.dataset.tip = el.getAttribute('title');
+    el.removeAttribute('title');
+  });
+}
+
+function tipText(el) {
+  return (el.dataset.tip || el.getAttribute('aria-label') || '').trim();
+}
+
+// x/y 为当前光标坐标；键盘聚焦没有光标，用元素中心代替
+function showTip(target, x, y) {
+  const text = tipText(target);
+  if (!text) return;
+  if (!tipEl) {
+    tipEl = document.createElement('div');
+    tipEl.className = 'mc-tip';
+    document.body.appendChild(tipEl);
+  }
+  tipTarget = target;
+  tipEl.textContent = text;
+  tipEl.classList.add('is-open');
+  tipW = tipEl.offsetWidth;
+  tipH = tipEl.offsetHeight;
+  if (typeof x === 'number' && typeof y === 'number') {
+    placeTip(x, y);
+  } else {
+    const rect = target.getBoundingClientRect();
+    placeTip(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  }
+}
+
+// 跟随光标：默认落在光标右下方，右侧或下方空间不足时翻到另一侧，并始终夹在视口内
+function placeTip(x, y) {
+  if (!tipEl) return;
+  const maxLeft = window.innerWidth - tipW - TIP_EDGE;
+  const maxTop = window.innerHeight - tipH - TIP_EDGE;
+  let left = x + TIP_OFFSET_X;
+  if (left > maxLeft) left = x - tipW - TIP_OFFSET_X;
+  let top = y + TIP_OFFSET_Y;
+  if (top > maxTop) top = y - tipH - TIP_OFFSET_Y;
+  tipEl.style.left = Math.round(Math.max(TIP_EDGE, Math.min(left, maxLeft))) + 'px';
+  tipEl.style.top = Math.round(Math.max(TIP_EDGE, Math.min(top, maxTop))) + 'px';
+}
+
+function hideTip() {
+  tipTarget = null;
+  if (tipEl) tipEl.classList.remove('is-open');
+}
+
+initTooltips();
+// 触屏设备不弹气泡：点按会触发 mouseover，气泡一闪而过反而干扰
+if (window.matchMedia('(hover: hover)').matches) {
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
+    if (el && el !== tipTarget) showTip(el, e.clientX, e.clientY);
+  });
+  document.addEventListener('mousemove', e => {
+    if (tipTarget) placeTip(e.clientX, e.clientY);
+  });
+  document.addEventListener('mouseout', e => {
+    if (!tipTarget) return;
+    const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
+    if (!el) return;
+    // 光标只是移到目标元素的子节点上，不隐藏气泡
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+    hideTip();
+  });
+  document.addEventListener('focusin', e => {
+    const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
+    if (el) showTip(el);
+  });
+  document.addEventListener('focusout', hideTip);
+  document.addEventListener('click', hideTip, true);
+  // 目标随滚动/窗口变化会移位，直接收起，避免气泡与元素错位
+  window.addEventListener('scroll', hideTip, true);
+  window.addEventListener('resize', hideTip);
+}
+
 function highlight(text, field) {
   if (!currentQuery) return escapeHtml(text);
   // 不在搜索范围内的字段不做高亮，保持结果与筛选范围一致
@@ -401,7 +492,7 @@ function communityItemHtml(entryId, c, official) {
   if (c.state === 'pending' || c.state === 'review') {
     const pending = c.state === 'pending';
     tagHtml = `<span class="tag ${pending ? 'tag-pending' : 'tag-review'}">${pending ? '待提交' : '待审核'}</span>`;
-    if (pending) tagHtml += '<button type="button" class="del-btn" title="删除">×</button>';
+    if (pending) tagHtml += '<button type="button" class="del-btn" data-tip="删除">×</button>';
   }
   return `<div class="community-item${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
@@ -1451,7 +1542,7 @@ function applyTheme(mode, persist) {
   if (themeColorMeta) themeColorMeta.setAttribute('content', dark ? '#121212' : '#f4efe6');
   themeBtn.dataset.mode = themeMode;
   const label = `${THEME_LABELS[themeMode]}`;
-  themeBtn.title = label;
+  themeBtn.dataset.tip = label;
   themeBtn.setAttribute('aria-label', label);
   if (persist) {
     try { localStorage.setItem('minegloss_theme', themeMode); } catch {}
@@ -1497,7 +1588,7 @@ function applyFont(mode, persist, relayout) {
   else delete document.documentElement.dataset.font;
   fontBtn.dataset.mode = fontMode;
   const label = `${FONT_LABELS[fontMode]}`;
-  fontBtn.title = label;
+  fontBtn.dataset.tip = label;
   fontBtn.setAttribute('aria-label', label);
   if (persist) {
     try { localStorage.setItem('minegloss_font', fontMode); } catch {}
@@ -1526,7 +1617,7 @@ function setBackTopMode(mode) {
   backTopMode = mode;
   backTopBtn.classList.toggle('is-back', mode === 'back');
   const label = mode === 'back' ? '回到刚才位置' : '回到顶部';
-  backTopBtn.title = label;
+  backTopBtn.dataset.tip = label;
   backTopBtn.setAttribute('aria-label', label);
 }
 
@@ -1580,7 +1671,7 @@ function updatePanelSwitchState() {
   const onChanges = panelOnChanges();
   panelSwitchBtn.classList.toggle('is-changes', onChanges);
   const label = onChanges ? '切换到译名列表' : '切换到已选改动';
-  panelSwitchBtn.title = label;
+  panelSwitchBtn.dataset.tip = label;
   panelSwitchBtn.setAttribute('aria-label', label);
   updateBackTopButton();
 }
@@ -1640,7 +1731,7 @@ const autoFabsToggle = document.getElementById('auto-fabs-toggle');
 autoFabsToggle.addEventListener('click', () => {
   const collapsed = autoFabs.classList.toggle('collapsed');
   const label = collapsed ? '展开' : '收起';
-  autoFabsToggle.title = label;
+  autoFabsToggle.dataset.tip = label;
   autoFabsToggle.setAttribute('aria-label', label);
   autoFabsToggle.setAttribute('aria-expanded', String(!collapsed));
 });
