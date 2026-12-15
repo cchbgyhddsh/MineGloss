@@ -2620,3 +2620,15 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb {
 html[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #b0a588; }
 html[data-theme="light"] .list-scrollbar-thumb { background: rgba(107, 100, 90, 0.36); }
 html[data-theme="light"] .list-scrollbar-thumb:active { background: rgba(107, 100, 90, 0.6); }
+
+/* 触屏设备：固定定位叠加 backdrop-filter / filter 会干扰 iOS Safari 的内嵌触摸滚动，
+   弹窗层去掉滤镜以保证预览列表可正常手指滑动 */
+@media (hover: none) and (pointer: coarse) {
+  .modal-overlay {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .modal {
+    filter: none;
+  }
+}
