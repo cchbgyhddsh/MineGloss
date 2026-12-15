@@ -284,11 +284,14 @@
   padding: 0 calc(0.85rem + var(--px-w)) calc(0.85rem + var(--px-w));
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior-y: contain;
   scrollbar-width: none;
   -ms-overflow-style: none;
   scrollbar-gutter: auto;
   margin-bottom: 5px;
+}
+/* 仅当列表确实可滚动时才阻止滚动链，未出现滚动条时滚轮应继续滚动页面卡片 */
+.changes-scroll.is-scrollable {
+  overscroll-behavior-y: contain;
 }
 .changes-inner.px-box::before,
 .changes-inner.px-box::after { display: none; }
@@ -620,10 +623,13 @@ button:focus-visible {
   min-width: 240px;
 }
 
-/* 搜索范围下拉菜单展开时收起焦点外发光与绿色描边，避免菜单被淡绿包裹 */
+/* 搜索范围下拉菜单展开时收起焦点外发光与绿色描边，避免菜单被淡绿包裹；
+   同时提升层级：search-box 作为 .px-box 自带 isolation 层叠上下文，
+   不提升会被窄屏下一行的排序 / 筛选控件盖住 */
 .search-box:has(.ms-menu:not([hidden])) {
   --px-border: var(--border-light);
   --px-drop: none;
+  z-index: 3;
 }
 
 /* 箭头浮在输入框上、不占用文字区域；输入文字接近右侧时由渐变遮罩淡出 */
@@ -1443,11 +1449,12 @@ mark {
 
 .auto-fab {
   --px-w: 1px;
-  --px-border: rgba(255, 255, 255, 0.14);
-  --px-fill: rgba(30, 30, 30, 0.6);
+  --px-border: rgba(255, 255, 255, 0.22);
+  --px-fill: rgba(32, 32, 32, 0.72);
   --px-clip: var(--px-clip-d3);
   --px-d: 3;
   --px-inner-clip: var(--px-inner-d3);
+  --px-inset: inset 1px 1px 0 rgba(255, 255, 255, 0.08);
   /* 毛玻璃作用于元素矩形，须在元素本体裁切阶梯轮廓，避免切口外露出背景 */
   clip-path: var(--px-clip);
   filter: none;
@@ -1457,7 +1464,7 @@ mark {
   width: 32px;
   height: 32px;
   padding: 0;
-  color: var(--text-dim);
+  color: #c7c5c5;
   -webkit-backdrop-filter: blur(12px) saturate(130%);
   backdrop-filter: blur(12px) saturate(130%);
   transition:
@@ -1466,8 +1473,8 @@ mark {
     opacity 0.18s ease;
 }
 .auto-fab svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 /* 同一按钮内切换图标：回到顶部 / 回到刚才位置 */
 #back-top-btn .icon-back { display: none; }
@@ -1492,16 +1499,16 @@ mark {
 #font-btn[data-mode="system"] .icon-system { display: block; }
 .auto-fab[hidden] { display: none; }
 .auto-fab:hover {
-  --px-fill: rgba(58, 58, 58, 0.72);
-  --px-border: rgba(255, 255, 255, 0.3);
-  color: var(--text);
+  --px-fill: rgba(58, 58, 58, 0.82);
+  --px-border: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
 }
 .auto-fab:active {
-  --px-fill: rgba(70, 70, 70, 0.82);
+  --px-fill: rgba(74, 74, 74, 0.88);
 }
 .auto-fab.active {
-  --px-fill: rgba(79, 159, 50, 0.28);
-  --px-border: rgba(138, 222, 103, 0.6);
+  --px-fill: rgba(79, 159, 50, 0.34);
+  --px-border: rgba(138, 222, 103, 0.65);
   color: var(--accent-deep);
 }
 
@@ -1530,7 +1537,7 @@ mark {
 #auto-fabs:not(.collapsed) .auto-fab:nth-child(5) { transition-delay: 0s, 0.04s, 0.04s; }
 #auto-fabs:not(.collapsed) .auto-fab:nth-child(6) { transition-delay: 0s, 0s, 0s; }
 #auto-fabs.collapsed .auto-fab-toggle {
-  --px-border: rgba(255, 255, 255, 0.3);
+  --px-border: rgba(255, 255, 255, 0.34);
   color: var(--text-dim);
 }
 .auto-fab-toggle .icon-expand { display: none; }
@@ -1865,16 +1872,22 @@ html.keyboard-open .auto-panel {
   list-style: none;
   margin: 0 0 0.7rem;
   padding: 0.35rem 0.65rem 0.35rem 0.35rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
+  /* 不使用 flex 纵向容器：iOS Safari 下该组合内嵌滚动不稳定，改用普通块级滚动容器 */
+  display: block;
   max-height: 46vh;
   overflow-x: hidden;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  /* 提升为独立合成层，规避 iOS Safari 在带滤镜的弹窗内无法滑动内嵌滚动区 */
+  transform: translateZ(0);
   overscroll-behavior-y: contain;
   scrollbar-width: none;
   -ms-overflow-style: none;
   scrollbar-gutter: auto;
+}
+.submit-preview-item + .submit-preview-item {
+  margin-top: 0.4rem;
 }
 
 .submit-preview-item {
@@ -2101,7 +2114,7 @@ html.keyboard-open .auto-panel {
 
   /* 窄屏自制滚动条：sticky 吸附在列表滚动区顶部，跟随滚动交给浏览器原生处理。
      之前用 JS 逐帧 translateY 抵消滚动量，快速滑动时补偿滞后会让整条滚动条跟着内容一起移动 */
-  .list-scrollbar {
+  .list-scrollbar:not(.overlay-scrollbar) {
     position: sticky;
     top: 0;
     right: auto;
@@ -2111,8 +2124,9 @@ html.keyboard-open .auto-panel {
     margin: 0 -1.25rem 0 auto;
     z-index: 30;
   }
-  /* 容器右边缘已贴到屏幕右侧，滑块留 3px 间距 */
-  .list-scrollbar-thumb {
+  /* 容器右边缘已贴到屏幕右侧，滑块留 3px 间距；
+     弹窗等内部滚动容器的覆盖式滚动条仍保持 fixed 定位，避免位置错乱 */
+  .list-scrollbar:not(.overlay-scrollbar) .list-scrollbar-thumb {
     right: 3px;
   }
 
@@ -2515,21 +2529,27 @@ html[data-theme="light"] #site-footer:not(.collapsed) {
 
 /* 右下角悬浮按钮与悬浮窗 */
 html[data-theme="light"] .auto-fab {
-  --px-fill: rgba(244, 239, 230, 0.62);
-  --px-border: rgba(201, 191, 169, 0.65);
+  --px-border: rgba(160, 150, 128, 0.5);
+  --px-fill: rgba(247, 243, 235, 0.72);
+  --px-inset: inset 1px 1px 0 rgba(255, 255, 255, 0.55);
+  color: #4a4438;
 }
 html[data-theme="light"] .auto-fab:hover {
-  --px-fill: rgba(252, 249, 242, 0.85);
-  --px-border: rgba(160, 150, 128, 0.65);
+  --px-fill: rgba(252, 249, 242, 0.86);
+  --px-border: rgba(130, 120, 100, 0.65);
+  color: #26231f;
 }
-html[data-theme="light"] .auto-fab:active { --px-fill: rgba(236, 230, 217, 0.9); }
+html[data-theme="light"] .auto-fab:active {
+  --px-fill: rgba(236, 230, 217, 0.9);
+}
 html[data-theme="light"] .auto-fab.active {
-  --px-fill: rgba(168, 213, 168, 0.5);
-  --px-border: rgba(110, 160, 110, 0.6);
+  --px-fill: rgba(168, 213, 168, 0.55);
+  --px-border: rgba(110, 160, 110, 0.65);
   color: var(--accent-deep);
 }
 html[data-theme="light"] #auto-fabs.collapsed .auto-fab-toggle {
   --px-border: rgba(160, 150, 128, 0.6);
+  color: #4a4438;
 }
 html[data-theme="light"] .auto-panel {
   --px-fill: rgba(247, 243, 235, 0.92);
