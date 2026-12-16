@@ -1,6 +1,6 @@
 {
-  "version": 9,
-  "updated_at": "2026-12-16T06:30:40.441Z",
+  "version": 10,
+  "updated_at": "2026-12-16T08:41:30.072Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -1555,6 +1555,26 @@
     "block.minecraft.weathered_copper_grate": [
       {
         "translation": "锈蚀的铜箅"
+      }
+    ],
+    "block.minecraft.cave_vines": [
+      {
+        "translation": "发光浆果藤"
+      }
+    ],
+    "block.minecraft.cave_vines_plant": [
+      {
+        "translation": "发光浆果藤植株"
+      }
+    ],
+    "entity.minecraft.villager.farmer": [
+      {
+        "translation": "农夫"
+      }
+    ],
+    "subtitles.entity.villager.work_farmer": [
+      {
+        "translation": "农夫：工作"
       }
     ]
   }
