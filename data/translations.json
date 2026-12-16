@@ -1,6 +1,6 @@
 {
-  "version": 8,
-  "updated_at": "2026-12-15T06:17:54.499Z",
+  "version": 9,
+  "updated_at": "2026-12-16T06:30:40.441Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -1425,6 +1425,136 @@
     "advancements.adventure.what_goes_around_comes_around.title": [
       {
         "translation": "雪债雪偿"
+      }
+    ],
+    "advancements.nether.ride_strider_in_overworld_lava.description": [
+      {
+        "translation": "带炽足兽在主世界的岩浆湖上来一场长——途旅行"
+      }
+    ],
+    "advancements.story.lava_bucket.description": [
+      {
+        "translation": "用铁桶装点岩浆"
+      }
+    ],
+    "block.minecraft.lava": [
+      {
+        "translation": "岩浆"
+      }
+    ],
+    "block.minecraft.lava_cauldron": [
+      {
+        "translation": "装有岩浆的炼药锅"
+      }
+    ],
+    "death.attack.hotFloor": [
+      {
+        "translation": "%1$s发现了地板是岩浆做的"
+      }
+    ],
+    "death.attack.lava": [
+      {
+        "translation": "%1$s试图在岩浆里游泳"
+      }
+    ],
+    "death.attack.lava.player": [
+      {
+        "translation": "%1$s在逃离%2$s时试图在岩浆里游泳"
+      }
+    ],
+    "death.attack.sulfurCubeHot": [
+      {
+        "translation": "%1$s发现了不只有地板是岩浆做的"
+      }
+    ],
+    "death.attack.sulfurCubeHot.item": [
+      {
+        "translation": "%2$s用%3$s让%1$s知道了不只有地板是岩浆做的"
+      }
+    ],
+    "death.attack.sulfurCubeHot.player": [
+      {
+        "translation": "%2$s让%1$s知道了不只有地板是岩浆做的"
+      }
+    ],
+    "gamerule.allowFireTicksAwayFromPlayer.description": [
+      {
+        "translation": "控制火和岩浆能否在距离任何玩家超过8个区块处蔓延。"
+      }
+    ],
+    "gamerule.lavaSourceConversion": [
+      {
+        "translation": "允许流动岩浆转化为岩浆源"
+      }
+    ],
+    "gamerule.lavaSourceConversion.description": [
+      {
+        "translation": "相邻两面方块为岩浆源的流动岩浆会转化为岩浆源。"
+      }
+    ],
+    "item.minecraft.lava_bucket": [
+      {
+        "translation": "岩浆桶"
+      }
+    ],
+    "subtitles.block.lava.ambient": [
+      {
+        "translation": "岩浆：迸裂"
+      }
+    ],
+    "subtitles.block.lava.extinguish": [
+      {
+        "translation": "岩浆：嘶嘶声"
+      }
+    ],
+    "subtitles.block.pointed_dripstone.drip_lava": [
+      {
+        "translation": "岩浆：滴落"
+      }
+    ],
+    "subtitles.block.pointed_dripstone.drip_lava_into_cauldron": [
+      {
+        "translation": "岩浆：滴入炼药锅"
+      }
+    ],
+    "block.minecraft.copper_grate": [
+      {
+        "translation": "铜箅"
+      }
+    ],
+    "block.minecraft.exposed_copper_grate": [
+      {
+        "translation": "斑驳的铜箅"
+      }
+    ],
+    "block.minecraft.oxidized_copper_grate": [
+      {
+        "translation": "氧化的铜箅"
+      }
+    ],
+    "block.minecraft.waxed_copper_grate": [
+      {
+        "translation": "涂蜡的铜箅"
+      }
+    ],
+    "block.minecraft.waxed_exposed_copper_grate": [
+      {
+        "translation": "涂蜡的斑驳铜箅"
+      }
+    ],
+    "block.minecraft.waxed_oxidized_copper_grate": [
+      {
+        "translation": "涂蜡的氧化铜箅"
+      }
+    ],
+    "block.minecraft.waxed_weathered_copper_grate": [
+      {
+        "translation": "涂蜡的锈蚀铜箅"
+      }
+    ],
+    "block.minecraft.weathered_copper_grate": [
+      {
+        "translation": "锈蚀的铜箅"
       }
     ]
   }
