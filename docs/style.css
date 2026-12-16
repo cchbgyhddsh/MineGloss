@@ -1075,6 +1075,15 @@ html[data-theme="light"] .hyph {
   color: rgba(38, 35, 31, 0.42);
   color: color-mix(in srgb, currentColor 42%, transparent);
 }
+/* 选中/复制系统插入的软连字符时，保留其半透明文字与更淡的选中底色 */
+.hyph::selection {
+  color: currentColor;
+  background: rgba(108, 195, 73, 0.15);
+}
+html[data-theme="light"] .hyph::selection {
+  color: currentColor;
+  background: rgba(111, 174, 111, 0.13);
+}
 
 .official {
   color: var(--text-dim);
@@ -1082,11 +1091,10 @@ html[data-theme="light"] .hyph {
   word-break: break-word;
 }
 
-/* 搜索高亮：外圈改用内嵌描边，避免被 clip-path 裁掉 */
+/* 搜索高亮：外圈使用内嵌描边；不使用 clip-path，避免选中黄色高亮文字时把选中光效裁掉 */
 mark {
   background: rgba(226, 165, 60, 0.26);
   color: #ffd89b;
-  clip-path: var(--clip-2);
   padding: 0;
   box-shadow: inset 0 0 0 1px rgba(226, 165, 60, 0.45);
 }
