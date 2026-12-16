@@ -170,7 +170,7 @@ new MutationObserver(mutations => {
 // ---------- 右上角消息提示：替代原生 alert，像素风浮层，3 秒后自动退场 ----------
 const TOAST_ICONS = { success: './images/accept.png', error: './images/fail.png', info: './images/log.png' };
 const TOAST_TITLES = { success: '成功', error: '失败', info: '提示' };
-const TOAST_DURATION = 3000; // 自动退场时间（毫秒）
+const TOAST_DURATION = 2000; // 自动退场时间（毫秒）
 const TOAST_EXIT_FALLBACK = 420; // 退场动画未触发 transitionend 时的兜底移除时长
 let toastNode = null;    // 当前展示中的浮层
 let toastTimer = null;
@@ -238,6 +238,8 @@ let tipW = 0; // 气泡尺寸在显示时缓存，跟随鼠标时不再重复测
 let tipH = 0;
 let tipX = 0; // 气泡当前锚点坐标（气泡坐标系原点，触摸时为手指上方）
 let tipY = 0;
+let lastMouseX = null; // 最近一次鼠标位置，用于切回页面时重新判断悬停提示
+let lastMouseY = null;
 
 function initTooltips() {
   document.querySelectorAll('[title]').forEach(el => {
@@ -263,6 +265,7 @@ function showTip(target, x, y) {
   }
   tipTarget = target;
   tipEl.textContent = text;
+  tipEl.classList.remove('is-fading');
   tipEl.classList.add('is-open');
   tipW = tipEl.offsetWidth;
   tipH = tipEl.offsetHeight;
@@ -294,7 +297,7 @@ function hideTip() {
   clearTimeout(tipTouchTimer);
   tipTouchTimer = 0;
   tipTarget = null;
-  if (tipEl) tipEl.classList.remove('is-open');
+  if (tipEl) tipEl.classList.remove('is-open', 'is-fading');
 }
 
 // 右下角等按钮切换后会更新 data-tip / aria-label，气泡仍显示时同步刷新文字与位置
@@ -310,10 +313,37 @@ function refreshTip() {
   placeTip(tipX, tipY);
 }
 
-// 触摸屏点按也显示提示：气泡放在手指上方，短暂停留后自动收起；
+// 切回页面时鼠标位置可能对应的元素已变化，按最后鼠标坐标重新判断应显示的提示内容
+function syncTipWithPointer() {
+  if (!window.matchMedia('(hover: hover)').matches) return;
+  if (lastMouseX == null || lastMouseY == null || touchTipGuard()) return;
+  const node = document.elementFromPoint(lastMouseX, lastMouseY);
+  const el = node && node.closest ? node.closest(TIP_SELECTOR) : null;
+  if (el && tipText(el)) {
+    if (el === tipTarget && tipEl && tipEl.classList.contains('is-open')) refreshTip();
+    else showTip(el, lastMouseX, lastMouseY);
+  } else {
+    hideTip();
+  }
+}
+let tipSyncFrame = 0;
+function scheduleTipSync() {
+  if (tipSyncFrame) return;
+  tipSyncFrame = requestAnimationFrame(() => {
+    tipSyncFrame = 0;
+    syncTipWithPointer();
+  });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') scheduleTipSync();
+});
+window.addEventListener('focus', scheduleTipSync);
+window.addEventListener('pageshow', scheduleTipSync);
+
+// 触摸屏点按也显示提示：气泡放在手指上方，并随时间渐隐消失；
 // 触摸后浏览器会补发鼠标事件与 click，用 guard 避免刚显示就被立刻收起
 const TIP_TOUCH_OFFSET_Y = 44;
-const TIP_TOUCH_DURATION = 2000;
+const TIP_TOUCH_FADE = 2000;
 const TIP_TOUCH_GUARD = 700;
 let tipTouchTimer = 0;
 let tipTouchGuardUntil = 0;
@@ -327,7 +357,11 @@ function showTouchTip(target, x, y) {
   tipTouchGuardUntil = performance.now() + TIP_TOUCH_GUARD;
   showTip(target, x, y - TIP_TOUCH_OFFSET_Y);
   clearTimeout(tipTouchTimer);
-  tipTouchTimer = setTimeout(hideTip, TIP_TOUCH_DURATION);
+  // 重新触发渐隐动画，保证连续触摸时每次都从完全不透明开始
+  tipEl.classList.remove('is-fading');
+  void tipEl.offsetWidth;
+  tipEl.classList.add('is-fading');
+  tipTouchTimer = setTimeout(hideTip, TIP_TOUCH_FADE);
 }
 
 initTooltips();
@@ -352,6 +386,11 @@ document.addEventListener('click', () => {
   refreshTip();
   setTimeout(refreshTip, 0);
 });
+document.addEventListener('pointermove', e => {
+  if (e.pointerType && e.pointerType !== 'mouse') return;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+}, { passive: true });
 if (window.matchMedia('(hover: hover)').matches) {
   document.addEventListener('mouseover', e => {
     if (touchTipGuard()) return;
@@ -651,17 +690,19 @@ async function refreshData() {
 function communityItemHtml(entryId, c, official) {
   const selected = selectedSet.has(itemKey(entryId, c.translation)) ? ' selected' : '';
   let tagHtml = '';
-  if (c.state === 'pending' || c.state === 'review') {
+  const isPendingState = c.state === 'pending' || c.state === 'review';
+  if (isPendingState) {
     const pending = c.state === 'pending';
     tagHtml = `<span class="tag px-box ${pending ? 'tag-pending' : 'tag-review'}">${pending ? '待提交' : '待审核'}</span>`;
     if (pending) tagHtml += '<button type="button" class="del-btn px-box" data-tip="删除"><span class="x-mark" aria-hidden="true"></span></button>';
   }
+  const dlCountHtml = isPendingState ? '' : `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`;
   return `<div class="community-item px-box${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
     + `<input type="checkbox" class="check" tabindex="-1" aria-hidden="true"${selected ? ' checked' : ''}>`
     + `<span class="text">${communityTextHtml(c.translation, official || '')}</span>`
     + tagHtml
-    + `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`
+    + dlCountHtml
     + '</div>';
 }
 

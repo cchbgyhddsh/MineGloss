@@ -1065,9 +1065,15 @@ main {
   word-break: break-word;
 }
 
-/* 系统在英文断行处自动添加的连字符：半透明显示，与原文中的连字符区分 */
+/* 系统在英文断行处自动添加的连字符：半透明显示，与原文中的连字符区分。
+   使用带透明度的 color 而不是 opacity：WebKit / iOS Safari 中 opacity 会让包裹的软连字符不渲染 */
 .hyph {
-  opacity: 0.4;
+  color: rgba(255, 255, 255, 0.42);
+  color: color-mix(in srgb, currentColor 42%, transparent);
+}
+html[data-theme="light"] .hyph {
+  color: rgba(38, 35, 31, 0.42);
+  color: color-mix(in srgb, currentColor 42%, transparent);
 }
 
 .official {
@@ -1993,9 +1999,11 @@ html.keyboard-open .auto-panel {
     overflow: hidden;
     min-height: 0;
   }
-  /* 下拉菜单展开时需要溢出显示，否则会被折叠动画的 overflow: hidden 裁掉 */
+  /* 下拉菜单展开或输入框 / 选择框聚焦时允许溢出，避免菜单与焦点外发光被折叠动画的 overflow: hidden 裁掉 */
   .toolbar-inner:has(.cs.open),
-  .toolbar-inner:has(.ms.open) { overflow: visible; }
+  .toolbar-inner:has(.ms.open),
+  .toolbar-inner:has(.search-box:focus-within),
+  .toolbar-inner:has(.cs-trigger:focus) { overflow: visible; }
   #top-bar.collapsed .toolbar-inner { overflow: hidden; }
   .toolbar-inner > .search-box > input {
     padding: 0.32rem 0.95rem 0.32rem 0.5rem;
@@ -2282,7 +2290,7 @@ html.keyboard-open .auto-panel {
   left: 0;
   top: 0;
   z-index: 200;
-  display: none;
+  display: block;
   max-width: min(18rem, calc(100vw - 1rem));
   padding: 0.22rem 0.5rem;
   color: #ffffff;
@@ -2293,8 +2301,23 @@ html.keyboard-open .auto-panel {
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.8);
   overflow-wrap: anywhere;
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, visibility 0s linear 0.15s;
 }
-.mc-tip.is-open { display: block; }
+.mc-tip.is-open {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.15s ease;
+}
+/* 触摸屏生成的提示：显示后在 3 秒内渐隐消失 */
+.mc-tip.is-fading {
+  animation: mc-tip-touch-fade 3s ease-in-out forwards;
+}
+@keyframes mc-tip-touch-fade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
 
 /* ---------- 日间模式（原浅色配色） ---------- */
 html[data-theme="light"] {
