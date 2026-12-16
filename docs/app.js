@@ -170,7 +170,7 @@ new MutationObserver(mutations => {
 // ---------- 右上角消息提示：替代原生 alert，像素风浮层，3 秒后自动退场 ----------
 const TOAST_ICONS = { success: './images/accept.png', error: './images/fail.png', info: './images/log.png' };
 const TOAST_TITLES = { success: '成功', error: '失败', info: '提示' };
-const TOAST_DURATION = 2000; // 自动退场时间（毫秒）
+const TOAST_DURATION = 3000; // 自动退场时间（毫秒）
 const TOAST_EXIT_FALLBACK = 420; // 退场动画未触发 transitionend 时的兜底移除时长
 let toastNode = null;    // 当前展示中的浮层
 let toastTimer = null;
@@ -343,10 +343,11 @@ window.addEventListener('pageshow', scheduleTipSync);
 // 触摸屏点按也显示提示：气泡放在手指上方，并随时间渐隐消失；
 // 触摸后浏览器会补发鼠标事件与 click，用 guard 避免刚显示就被立刻收起
 const TIP_TOUCH_OFFSET_Y = 44;
-const TIP_TOUCH_FADE = 2000;
+const TIP_TOUCH_FADE = 1000;
 const TIP_TOUCH_GUARD = 700;
 let tipTouchTimer = 0;
 let tipTouchGuardUntil = 0;
+let lastTipPointerType = 'mouse';
 
 function touchTipGuard() {
   return performance.now() < tipTouchGuardUntil;
@@ -366,6 +367,7 @@ function showTouchTip(target, x, y) {
 
 initTooltips();
 document.addEventListener('pointerdown', e => {
+  lastTipPointerType = e.pointerType || 'mouse';
   if (e.pointerType === 'mouse') return;
   const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
   if (el && tipText(el)) {
@@ -374,11 +376,17 @@ document.addEventListener('pointerdown', e => {
     hideTip();
   }
 }, { passive: true });
-// 目标随滚动/窗口变化会移位，直接收起，避免气泡与元素错位
-window.addEventListener('scroll', hideTip, true);
+// 目标随滚动/窗口变化会移位，直接收起，避免气泡与元素错位；
+// 固定在视口上的控件不随滚动移位，保留提示，由点击后的 refreshTip 更新文字
+window.addEventListener('scroll', () => {
+  if (tipTarget && tipTarget.closest && tipTarget.closest('#top-bar, .auto-fabs, #back-top-btn')) return;
+  hideTip();
+}, true);
 window.addEventListener('resize', hideTip);
 document.addEventListener('click', () => {
   if (touchTipGuard()) return;
+  // 鼠标点击后保留悬停提示，由下方 refreshTip 刷新内容；触摸/触控笔点击再收起
+  if (lastTipPointerType === 'mouse') return;
   hideTip();
 }, true);
 document.addEventListener('click', () => {
@@ -729,7 +737,7 @@ function buildEntry(e) {
     <div class="entry-right">
       <div class="choices">${community.map(c => communityItemHtml(e.id, c, e.official)).join('')}</div>
       <div class="submit-row">
-        <span class="input-box px-box"><input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" value="${escapeHtml(draft)}"></span>
+        <span class="input-box px-box"><input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" enterkeyhint="done" value="${escapeHtml(draft)}"></span>
         <button type="button" class="submit-own px-box">确定</button>
       </div>
     </div>`;
@@ -1205,24 +1213,38 @@ document.addEventListener('click', (e) => {
   // 确定按钮：校验重名后加入
   const submitBtn = e.target.closest('.submit-own');
   if (submitBtn) {
-    const entryLi = submitBtn.closest('.entry');
-    const entryId = entryLi.dataset.entryId;
-    const input = entryLi.querySelector('.new-translation');
-    const val = input.value.trim();
-    if (!val) { input.focus(); return; }
-
-    const entry = findEntry(entryId);
-    if (entry.official === val || (entry.community || []).some(c => c.translation === val)) {
-      showToast('译名已存在，不能重复', 'error');
-      return;
-    }
-
-    addPendingTranslation(entryId, val);
-    insertPendingIntoDom(entryId, val);
-    inputDrafts.delete(entryId);
-    input.value = ''; // 提交后清空输入框，方便继续输入下一个译名
-    input.focus({ preventScroll: true });
+    submitNewTranslation(submitBtn.closest('.entry'));
   }
+});
+
+function submitNewTranslation(entryLi) {
+  if (!entryLi) return;
+  const entryId = entryLi.dataset.entryId;
+  const input = entryLi.querySelector('.new-translation');
+  const val = input.value.trim();
+  if (!val) { input.focus({ preventScroll: true }); return; }
+
+  const entry = findEntry(entryId);
+  if (entry.official === val || (entry.community || []).some(c => c.translation === val)) {
+    showToast('译名已存在，不能重复', 'error');
+    return;
+  }
+
+  addPendingTranslation(entryId, val);
+  insertPendingIntoDom(entryId, val);
+  inputDrafts.delete(entryId);
+  input.value = ''; // 提交后清空输入框，方便继续输入下一个译名
+  input.focus({ preventScroll: true });
+}
+
+// 触屏点击「确定」：在 pointerdown 阶段直接提交并阻止默认失焦，
+// 避免第一下只收起软键盘而没有创建译名，同时保持输入框聚焦方便连续输入
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+  const submitBtn = e.target.closest?.('.submit-own');
+  if (!submitBtn) return;
+  e.preventDefault();
+  submitNewTranslation(submitBtn.closest('.entry'));
 });
 
 // 滚动监听：按滚动位置重建挂载窗口，并记录视野锚点
@@ -1552,14 +1574,14 @@ document.addEventListener('input', (e) => {
   else inputDrafts.delete(entryId);
 });
 
-// 输入框按 Enter 相当于点击确定
+// 输入框按 Enter 相当于点击确定（输入法组合中的 Enter 用于选词，不提交）
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
-  const input = e.target.closest('.new-translation');
+  if (e.isComposing || e.keyCode === 229) return;
+  const input = e.target.closest?.('.new-translation');
   if (!input) return;
   e.preventDefault();
-  const btn = input.closest('.entry').querySelector('.submit-own');
-  if (btn) btn.click();
+  submitNewTranslation(input.closest('.entry'));
 });
 
 document.getElementById('search-input').addEventListener('input', applyFilters);
@@ -1754,7 +1776,7 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
     showToast(`提交成功：${data.total ?? pending.length} 条译名已提交`, 'success');
   } catch (err) {
     if (err.name === 'AbortError') {
-      showToast(`提交超时：${WORKER_BASE} 在 ${FETCH_TIMEOUT / 1000} 秒内未响应`, 'error');
+      showToast(`提交超时： ${FETCH_TIMEOUT / 1000} 秒内未响应`, 'error');
     } else if (err instanceof TypeError) {
       showToast('无法连接，请检查网络后重试', 'error');
     } else {
