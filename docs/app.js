@@ -121,7 +121,7 @@ const PX_BOX_WIDTH_MIN = 1.25;   // 滑动区元素最小 1.25px
 const PX_BOX_WIDTH_MAX = 2.5;    // 滑动区元素最大 2.5px（与 a 对齐）
 const PX_BOX_GROUP_A = '.entry, #changes-panel, .changes-inner, .modal, .auto-panel, .toast, .load-error';
 const PX_BOX_GROUP_B = '#topbar-toggle, .auto-fab, .mc-tip, .del-btn, .auto-panel-close';
-const PX_BOX_GROUP_C = 'button, .input-box, .search-box, .cs-trigger, .cs-menu, .ms-menu, .so-menu';
+const PX_BOX_GROUP_C = 'button, .input-box, .search-box, .cs-trigger, .cs-menu, .ms-menu, .so-menu, .sh';
 
 function pxBoxCellValue(el) {
   if (el.matches(PX_BOX_GROUP_B)) return PX_BOX_FOLD_B;
@@ -1940,7 +1940,7 @@ function closeDropdowns(exceptRoot = null) {
 }
 
 document.addEventListener('pointerdown', (e) => {
-  if (!(e.target instanceof Element) || !e.target.closest('.cs, .ms, .so')) closeDropdowns();
+  if (!(e.target instanceof Element) || !e.target.closest('.cs, .ms, .so, .sh')) closeDropdowns();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDropdowns();
@@ -2071,6 +2071,106 @@ setupDropdown(document.getElementById('search-scope')).addEventListener('change'
 setupSearchOptions(document.getElementById('search-options')).addEventListener('change', applyFilters);
 setupDropdown(document.getElementById('sort-select')).addEventListener('change', applyFilters);
 setupDropdown(document.getElementById('filter-select')).addEventListener('change', applyFilters);
+
+// ---------- 搜索历史：记录搜索过的词，聚焦搜索框时展示，可点击回填或清空 ----------
+const SEARCH_HISTORY_KEY = 'minegloss_search_history';
+const SEARCH_HISTORY_MAX = 10;
+
+function loadSearchHistory() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]');
+    return Array.isArray(list)
+      ? list.filter(x => typeof x === 'string' && x.trim()).slice(0, SEARCH_HISTORY_MAX)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+let searchHistory = loadSearchHistory();
+
+function saveSearchHistory() {
+  try {
+    localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(searchHistory));
+  } catch {}
+}
+
+function addSearchHistory(query) {
+  const q = (query || '').trim();
+  if (!q) return;
+  const lower = q.toLowerCase();
+  searchHistory = [q, ...searchHistory.filter(x => x.toLowerCase() !== lower)].slice(0, SEARCH_HISTORY_MAX);
+  saveSearchHistory();
+}
+
+function setupSearchHistory() {
+  const input = document.getElementById('search-input');
+  const root = document.getElementById('search-history');
+  const list = document.getElementById('search-history-list');
+  if (!root || !list) return;
+
+  // 与其他滚动列表一致：隐藏原生滚动条，使用覆盖式自制滚动条
+  createOverlayScrollbar(() => list, [list], [list], 70);
+
+  function close() {
+    root.hidden = true;
+  }
+
+  function render() {
+    const raw = (input.value || '').trim();
+    const q = raw.toLowerCase();
+    const items = q ? searchHistory.filter(x => x.toLowerCase().includes(q)) : searchHistory;
+    if (!items.length) {
+      close();
+      return;
+    }
+    const highlight = (text) => {
+      if (!q) return escapeHtml(text);
+      const idx = text.toLowerCase().indexOf(q);
+      if (idx === -1) return escapeHtml(text);
+      return escapeHtml(text.slice(0, idx))
+        + `<span class="sh-match">${escapeHtml(text.slice(idx, idx + q.length))}</span>`
+        + escapeHtml(text.slice(idx + q.length));
+    };
+    list.innerHTML = items.map(x =>
+      `<button type="button" class="cs-option sh-item" role="option" aria-selected="false" data-query="${escapeHtml(x)}"><span class="sh-text">${highlight(x)}</span></button>`
+    ).join('');
+    list.scrollTop = 0;
+    root.hidden = false;
+  }
+
+  dropdownClosers.set(root, close);
+  input.addEventListener('focus', render);
+  input.addEventListener('click', render);
+  input.addEventListener('input', render);
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    addSearchHistory(input.value);
+    close();
+  });
+  input.addEventListener('blur', () => {
+    addSearchHistory(input.value);
+    close();
+  });
+
+  // 阻止点击历史项时输入框失焦，保证点击事件正常触发
+  root.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.sh-item')) e.preventDefault();
+  });
+  root.addEventListener('click', (e) => {
+    const item = e.target.closest('.sh-item');
+    if (!item) return;
+    const q = item.dataset.query || '';
+    input.value = q;
+    addSearchHistory(q);
+    input.focus();
+    applyFilters();
+    close();
+  });
+}
+
+setupSearchHistory();
 
 // 提交确认弹窗：展示当前待提交内容（列表不可点击跳转），确认返回 true
 function promptSubmitConfirm(pending) {
