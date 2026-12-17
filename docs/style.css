@@ -1950,6 +1950,18 @@ html.keyboard-open .auto-panel {
 /* ---------- 提交确认弹窗 ---------- */
 .submit-modal { max-width: 520px; }
 
+/* ---------- 清空缓存确认弹窗 ---------- */
+.brand-logo {
+  cursor: pointer;
+}
+.reset-modal { max-width: 420px; }
+.reset-warning {
+  margin: 0 0 0.9rem;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
 .submit-warning {
   margin: 0 0 0.7rem;
   font-size: 0.82rem;
