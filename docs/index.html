@@ -7,6 +7,9 @@
   <meta name="theme-color" content="#121212">
   <link rel="icon" type="image/png" href="./images/logo.png">
   <link rel="preload" href="./fonts/PoxiaoPixel.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./images/accept.png" as="image">
+  <link rel="preload" href="./images/fail.png" as="image">
+  <link rel="preload" href="./images/log.png" as="image">
   <script>
     // 首屏前确定主题，避免日间模式出现夜间配色闪烁
     (function () {
@@ -69,12 +72,10 @@
     <div class="toolbar">
       <div class="toolbar-inner">
         <div class="search-box px-box">
-          <input id="search-input" type="text" placeholder="搜索：键 / 英文原文 / 官方译名 / 社区译名">
-          <span class="search-fade" aria-hidden="true"></span>
           <div id="search-scope" class="ms" aria-label="搜索范围">
             <button type="button" class="ms-trigger" aria-haspopup="true" aria-expanded="false" aria-label="搜索范围" title="搜索范围">
-              <svg class="cs-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+              <svg class="funnel-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M3 4h18l-7 8.5V19l-4 2v-8.5L3 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
               </svg>
             </button>
             <div class="ms-menu px-box" hidden>
@@ -82,6 +83,22 @@
               <label class="ms-option" data-short="英文原文"><input type="checkbox" value="source" checked><span>英文原文</span></label>
               <label class="ms-option" data-short="官方译名"><input type="checkbox" value="official" checked><span>官方译名</span></label>
               <label class="ms-option" data-short="社区译名"><input type="checkbox" value="community" checked><span>社区译名</span></label>
+            </div>
+          </div>
+          <input id="search-input" type="text" placeholder="搜索：键 / 英文原文 / 官方译名 / 社区译名">
+          <span class="search-fade" aria-hidden="true"></span>
+          <div id="search-options" class="so" aria-label="搜索选项">
+            <button type="button" class="so-trigger" aria-haspopup="true" aria-expanded="false" aria-label="搜索选项" title="搜索选项">
+              <svg class="gear-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div class="so-menu px-box" hidden>
+              <label class="ms-option"><input type="checkbox" value="case-sensitive"><span>区分大小写</span></label>
+              <label class="ms-option"><input type="checkbox" value="whole"><span>全词匹配</span></label>
+              <label class="ms-option"><input type="checkbox" value="fuzzy"><span>模糊匹配</span></label>
+              <label class="ms-option"><input type="checkbox" value="regex"><span>正则表达式</span></label>
             </div>
           </div>
         </div>

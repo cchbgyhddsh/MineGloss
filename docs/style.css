@@ -626,7 +626,8 @@ button:focus-visible {
 /* 搜索范围下拉菜单展开时收起焦点外发光与绿色描边，避免菜单被淡绿包裹；
    同时提升层级：search-box 作为 .px-box 自带 isolation 层叠上下文，
    不提升会被窄屏下一行的排序 / 筛选控件盖住 */
-.search-box:has(.ms-menu:not([hidden])) {
+.search-box:has(.ms-menu:not([hidden])),
+.search-box:has(.so-menu:not([hidden])) {
   --px-border: var(--border-light);
   --px-drop: none;
   z-index: 3;
@@ -638,10 +639,11 @@ button:focus-visible {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 2.4rem;
+  /* 宽度覆盖漏斗与齿轮两个图标，实色部分需延伸至漏斗左缘 */
+  width: 4.8rem;
   /* 与搜索框内层同形状裁切，避免渐变遮罩盖住右侧折角 */
   clip-path: var(--px-inner-clip, none);
-  background: linear-gradient(90deg, rgba(15, 15, 15, 0) 0%, #0f0f0f 50%);
+  background: linear-gradient(90deg, rgba(15, 15, 15, 0) 0%, #0f0f0f 24%);
   pointer-events: none;
   z-index: 1;
 }
@@ -659,7 +661,8 @@ button:focus-visible {
   font-size: 0.88rem;
   font-family: inherit;
 }
-.ms-trigger {
+.ms-trigger,
+.so-trigger {
   color: var(--text);
   padding: 0.5rem 0.65rem;
   font-size: 0.88rem;
@@ -671,7 +674,8 @@ button:focus-visible {
   flex: 1;
   min-width: 0;
   width: 100%;
-  padding: 0.5rem 1.1rem 0.5rem 0.65rem;
+  /* 输入文字在紧贴漏斗左缘处截断，截断前由自漏斗向左的渐变完全淡出 */
+  padding: 0.5rem 3.6rem 0.5rem 0.65rem;
   color: var(--text);
   background: transparent;
   border: none;
@@ -703,10 +707,12 @@ button:focus-visible {
 
 /* ---------- JS 模拟下拉框 ---------- */
 .cs,
-.ms { position: relative; }
+.ms,
+.so { position: relative; }
 
 .cs-trigger,
-.ms-trigger {
+.ms-trigger,
+.so-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -724,34 +730,49 @@ button:focus-visible {
   padding: 0.5rem 0.55rem 0.5rem 0.65rem;
 }
 
-/* 搜索范围只有一个箭头：绝对定位在输入框右侧并垂直居中 */
-.search-box > .ms {
+/* 漏斗与齿轮图标都定位在输入框右侧，齿轮占据原右侧位置，漏斗在其左侧 */
+.search-box > .ms,
+.search-box > .so {
   position: absolute;
   top: 0;
-  right: 0;
   bottom: 0;
   z-index: 2;
   display: flex;
   align-items: center;
-  padding-right: 0.3rem;
 }
+.search-box > .ms { right: 2.05rem; }
+.search-box > .so { right: 0; padding-right: 0.3rem; }
 
-.ms-trigger {
+.ms-trigger,
+.so-trigger {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0.2rem 0.35rem;
   border: none;
   box-shadow: none;
   background: transparent;
   color: var(--text-dim);
 }
-.ms-trigger:focus {
+.ms-trigger:focus,
+.so-trigger:focus {
+  outline: none;
   border-color: transparent;
   box-shadow: none;
-  color: var(--accent-deep);
+  color: var(--text);
 }
-.ms-trigger:hover { color: var(--text); }
-/* 搜索范围菜单靠右展开，避免在窄屏下超出屏幕右边缘 */
-.ms .ms-menu {
+.ms-trigger:hover,
+.so-trigger:hover { color: var(--text); }
+.funnel-icon,
+.gear-icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+/* 两个菜单都靠右展开，避免超出屏幕右边缘 */
+.ms .ms-menu,
+.so .so-menu {
   left: auto;
   right: 0;
 }
@@ -772,7 +793,8 @@ button:focus-visible {
 .ms.open .cs-caret { transform: rotate(180deg); }
 
 .cs-menu,
-.ms-menu {
+.ms-menu,
+.so-menu {
   --px-w: 1px;
   --px-border: var(--border-light);
   --px-fill: rgba(15, 15, 15, 0.94);
@@ -840,6 +862,12 @@ button:focus-visible {
   accent-color: var(--accent-light);
   cursor: pointer;
 }
+.ms-option:has(input:disabled) {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+.ms-option:has(input:disabled):hover { background: transparent; }
+.ms-option input:disabled { cursor: not-allowed; }
 
 /* 取消最后一个搜索范围时抖动提示：至少保留一个字段 */
 .ms-menu.denied { animation: ms-deny 0.3s ease; }
@@ -1719,11 +1747,13 @@ html.keyboard-open .auto-panel {
   25%, 60% { background: var(--flash-select-bg); color: var(--flash-text); }
 }
 
-/* 批量选取：同一原文有多个候选时闪烁，等待用户点选 */
-.community-item.flash-select::after {
+/* 批量选取：同一原文有多个候选时闪烁，等待用户点选；输入重复译名时同样闪黄提示 */
+.community-item.flash-select::after,
+.community-item.flash-duplicate::after {
   animation: flash-select-fill 0.9s ease-in-out infinite;
 }
-.community-item.flash-select::before {
+.community-item.flash-select::before,
+.community-item.flash-duplicate::before {
   animation: flash-select-border 0.9s ease-in-out infinite;
 }
 @keyframes flash-select-fill {
@@ -2010,19 +2040,22 @@ html.keyboard-open .auto-panel {
   /* 下拉菜单展开或输入框 / 选择框聚焦时允许溢出，避免菜单与焦点外发光被折叠动画的 overflow: hidden 裁掉 */
   .toolbar-inner:has(.cs.open),
   .toolbar-inner:has(.ms.open),
+  .toolbar-inner:has(.so.open),
   .toolbar-inner:has(.search-box:focus-within),
   .toolbar-inner:has(.cs-trigger:focus) { overflow: visible; }
   #top-bar.collapsed .toolbar-inner { overflow: hidden; }
   .toolbar-inner > .search-box > input {
-    padding: 0.32rem 0.95rem 0.32rem 0.5rem;
+    padding: 0.32rem 3.4rem 0.32rem 0.5rem;
     font-size: 0.8rem;
   }
   .cs-trigger {
     padding: 0.32rem 0.5rem;
     font-size: 0.8rem;
   }
-  .ms-trigger { padding: 0.15rem 0.3rem; }
-  .search-fade { width: 2rem; }
+  .ms-trigger,
+  .so-trigger { padding: 0.15rem 0.3rem; }
+  .search-box > .ms { right: 1.9rem; }
+  .search-fade { width: 4.4rem; }
   .search-box {
     grid-column: 1 / -1;
     width: 100%;
@@ -2462,7 +2495,7 @@ html[data-theme="light"] .modal .input-box {
   --px-inset: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
 }
 html[data-theme="light"] .search-fade {
-  background: linear-gradient(90deg, rgba(251, 248, 241, 0) 0%, #fbf8f1 50%);
+  background: linear-gradient(90deg, rgba(251, 248, 241, 0) 0%, #fbf8f1 24%);
 }
 html[data-theme="light"] .search-box:focus-within,
 html[data-theme="light"] .cs-trigger:focus {
@@ -2473,7 +2506,8 @@ html[data-theme="light"] .cs-trigger:focus {
     drop-shadow(-2px 0 0 rgba(124, 185, 124, 0.28))
     drop-shadow(0 -2px 0 rgba(124, 185, 124, 0.28));
 }
-html[data-theme="light"] .search-box:has(.ms-menu:not([hidden])) {
+html[data-theme="light"] .search-box:has(.ms-menu:not([hidden])),
+html[data-theme="light"] .search-box:has(.so-menu:not([hidden])) {
   --px-border: #c9bfa9;
   --px-drop: none;
 }
@@ -2487,7 +2521,8 @@ html[data-theme="light"] .modal .input-box:focus-within {
     drop-shadow(0 -2px 0 rgba(124, 185, 124, 0.25));
 }
 html[data-theme="light"] .cs-menu,
-html[data-theme="light"] .ms-menu {
+html[data-theme="light"] .ms-menu,
+html[data-theme="light"] .so-menu {
   --px-fill: rgba(251, 248, 241, 0.94);
   --px-border: #c9bfa9;
   --px-drop: none;

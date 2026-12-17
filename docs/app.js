@@ -30,6 +30,10 @@ let refreshTimer = null;
 let currentQuery = '';
 // 搜索范围：键 / 英文原文 / 官方译名 / 社区译名，至少保留一个
 let searchScopes = new Set(['key', 'source', 'official', 'community']);
+// 搜索选项：前三项可自由组合，正则表达式启用时前三项全部禁用并忽略
+const searchOptions = { caseSensitive: false, wholeWord: false, fuzzy: false, regex: false };
+let currentSearchRegex = null; // 当前查询编译出的匹配正则
+let currentSearchInvalid = false; // 正则表达式非法时为 true
 const inputDrafts = new Map(); // entryId -> 输入框未提交的内容，重渲染后恢复
 
 // ---------- 虚拟滚动状态 ----------
@@ -117,7 +121,7 @@ const PX_BOX_WIDTH_MIN = 1.25;   // 滑动区元素最小 1.25px
 const PX_BOX_WIDTH_MAX = 2.5;    // 滑动区元素最大 2.5px（与 a 对齐）
 const PX_BOX_GROUP_A = '.entry, #changes-panel, .changes-inner, .modal, .auto-panel, .toast, .load-error';
 const PX_BOX_GROUP_B = '#topbar-toggle, .auto-fab, .mc-tip, .del-btn, .auto-panel-close';
-const PX_BOX_GROUP_C = 'button, .input-box, .search-box, .cs-trigger, .cs-menu, .ms-menu';
+const PX_BOX_GROUP_C = 'button, .input-box, .search-box, .cs-trigger, .cs-menu, .ms-menu, .so-menu';
 
 function pxBoxCellValue(el) {
   if (el.matches(PX_BOX_GROUP_B)) return PX_BOX_FOLD_B;
@@ -169,6 +173,11 @@ new MutationObserver(mutations => {
 
 // ---------- 右上角消息提示：替代原生 alert，像素风浮层，3 秒后自动退场 ----------
 const TOAST_ICONS = { success: './images/accept.png', error: './images/fail.png', info: './images/log.png' };
+// 首屏即预加载提示图标，避免消息浮层出现 / 退场时图片才加载导致闪烁或缺失
+for (const src of Object.values(TOAST_ICONS)) {
+  const img = new Image();
+  img.src = src;
+}
 const TOAST_TITLES = { success: '成功', error: '失败', info: '提示' };
 const TOAST_DURATION = 3000; // 自动退场时间（毫秒）
 const TOAST_EXIT_FALLBACK = 420; // 退场动画未触发 transitionend 时的兜底移除时长
@@ -177,8 +186,12 @@ let toastTimer = null;
 let toastExiting = false; // 浮层正在退场（尚未移除）
 let toastPending = null;  // 退场结束后需要立刻补弹的最新提示
 
-function showToast(message, type = 'info') {
-  const next = { message: String(message), type: TOAST_ICONS[type] ? type : 'info' };
+function showToast(message, type = 'info', options = {}) {
+  const next = {
+    message: String(message),
+    type: TOAST_ICONS[type] ? type : 'info',
+    sticky: !!options.sticky // 常驻提示：不自动消失，直到被新的提示替换
+  };
   // 同一时间最多一个浮层：已有浮层时先让它退场，退场结束后再弹出新提示
   if (toastNode || toastExiting) {
     toastPending = next;
@@ -199,7 +212,7 @@ function showToast(message, type = 'info') {
   toastNode = el;
   void el.offsetWidth; // 强制回流，让初始位置先生效，再切换到进场位置播放动画
   el.classList.add('toast-in');
-  toastTimer = setTimeout(hideToast, TOAST_DURATION);
+  if (!next.sticky) toastTimer = setTimeout(hideToast, TOAST_DURATION);
 }
 
 function hideToast() {
@@ -219,7 +232,7 @@ function hideToast() {
     if (toastPending) {
       const next = toastPending;
       toastPending = null;
-      showToast(next.message, next.type);
+      showToast(next.message, next.type, { sticky: next.sticky });
     }
   };
   el.addEventListener('transitionend', finish, { once: true });
@@ -313,15 +326,26 @@ function refreshTip() {
   placeTip(tipX, tipY);
 }
 
-// 切回页面时鼠标位置可能对应的元素已变化，按最后鼠标坐标重新判断应显示的提示内容
+// 读取实际处于悬停链上的提示目标，避免标签页切回后沿用已失效的旧鼠标坐标
+function hoveredTipTarget() {
+  const hovered = document.querySelectorAll(':hover');
+  for (let i = hovered.length - 1; i >= 0; i--) {
+    const el = hovered[i];
+    if (el.matches && el.matches(TIP_SELECTOR)) return el;
+  }
+  return null;
+}
+
+// 切回页面时鼠标位置可能对应的元素已变化，按当前实际悬停元素重新判断应显示的提示内容
 function syncTipWithPointer() {
   if (!window.matchMedia('(hover: hover)').matches) return;
-  if (lastMouseX == null || lastMouseY == null || touchTipGuard()) return;
-  const node = document.elementFromPoint(lastMouseX, lastMouseY);
-  const el = node && node.closest ? node.closest(TIP_SELECTOR) : null;
+  if (touchTipGuard()) return;
+  const el = hoveredTipTarget();
   if (el && tipText(el)) {
+    const x = lastMouseX == null ? undefined : lastMouseX;
+    const y = lastMouseY == null ? undefined : lastMouseY;
     if (el === tipTarget && tipEl && tipEl.classList.contains('is-open')) refreshTip();
-    else showTip(el, lastMouseX, lastMouseY);
+    else showTip(el, x, y);
   } else {
     hideTip();
   }
@@ -335,7 +359,8 @@ function scheduleTipSync() {
   });
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') scheduleTipSync();
+  if (document.visibilityState === 'hidden') { hideTip(); return; }
+  scheduleTipSync();
 });
 window.addEventListener('focus', scheduleTipSync);
 window.addEventListener('pageshow', scheduleTipSync);
@@ -406,7 +431,15 @@ if (window.matchMedia('(hover: hover)').matches) {
     if (el && el !== tipTarget) showTip(el, e.clientX, e.clientY);
   });
   document.addEventListener('mousemove', e => {
-    if (tipTarget && !touchTipGuard()) placeTip(e.clientX, e.clientY);
+    if (!tipTarget || touchTipGuard()) return;
+    // 光标已不在当前提示目标上（例如从其他标签页切回后实际鼠标在别处），按当前位置重新判断并收起或切换
+    const el = e.target.closest ? e.target.closest(TIP_SELECTOR) : null;
+    if (el !== tipTarget) {
+      if (el && tipText(el)) showTip(el, e.clientX, e.clientY);
+      else hideTip();
+      return;
+    }
+    placeTip(e.clientX, e.clientY);
   });
   document.addEventListener('mouseout', e => {
     if (touchTipGuard() || !tipTarget) return;
@@ -424,17 +457,268 @@ if (window.matchMedia('(hover: hover)').matches) {
   document.addEventListener('focusout', hideTip);
 }
 
+// 按搜索选项把查询编译为正则；正则表达式非法时返回 invalid 标记
+function buildSearchRegex(query) {
+  // 正则模式忽略前三个被禁用的选项
+  const flags = searchOptions.caseSensitive && !searchOptions.regex ? '' : 'i';
+  let source;
+  if (searchOptions.regex) {
+    source = query;
+  } else {
+    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    source = searchOptions.wholeWord
+      ? `(?<![A-Za-z0-9_])${esc}(?![A-Za-z0-9_])`
+      : esc;
+  }
+  try {
+    return { regex: new RegExp(source, flags), invalid: false };
+  } catch {
+    return { regex: null, invalid: true };
+  }
+}
+
+// 模糊匹配允许的编辑距离：短查询最多容错 1 处，较长查询最多 2 处
+function fuzzyThreshold(len, wholeWord) {
+  if (len <= 1) return 0;
+  // 两字查询做全词比对时允许 1 处错别字；子串比对范围太宽，不做容错
+  if (len === 2) return wholeWord ? 1 : 0;
+  if (len <= 5) return 1;
+  return 2;
+}
+
+// 完整字符串的 Damerau-Levenshtein 距离（相邻字符换位记 1 次），超过阈值提前返回
+function damerauWithin(a, b, k) {
+  const n = a.length;
+  const m = b.length;
+  if (Math.abs(n - m) > k) return false;
+  let prev2 = null;
+  let prev = new Array(m + 1);
+  for (let j = 0; j <= m; j++) prev[j] = j;
+  for (let i = 1; i <= n; i++) {
+    const cur = new Array(m + 1);
+    cur[0] = i;
+    for (let j = 1; j <= m; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (i >= 2 && j >= 2 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        v = Math.min(v, prev2[j - 2] + 1);
+      }
+      cur[j] = v;
+    }
+    if (cur[m] <= k) return true;
+    prev2 = prev;
+    prev = cur;
+  }
+  return false;
+}
+
+// 计算 Damerau-Levenshtein 距离，仅用于高亮时定位近似匹配片段
+function damerauDistance(a, b, limit) {
+  const n = a.length;
+  const m = b.length;
+  if (Math.abs(n - m) > limit) return limit + 1;
+  if (!n) return m <= limit ? m : limit + 1;
+  if (!m) return n <= limit ? n : limit + 1;
+  let prev2 = null;
+  let prev = new Array(m + 1);
+  for (let j = 0; j <= m; j++) prev[j] = j;
+  for (let i = 1; i <= n; i++) {
+    const cur = new Array(m + 1);
+    cur[0] = i;
+    for (let j = 1; j <= m; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (i >= 2 && j >= 2 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        v = Math.min(v, prev2[j - 2] + 1);
+      }
+      cur[j] = v;
+    }
+    prev2 = prev;
+    prev = cur;
+  }
+  return prev[m];
+}
+
+// 文本任意子串与查询的近似匹配（允许错别字）
+function approxSubstring(text, q, k) {
+  const m = q.length;
+  if (text.length < m - k) return false;
+  let prev2 = null;
+  let prev = new Array(m + 1);
+  for (let j = 0; j <= m; j++) prev[j] = j;
+  for (let i = 1; i <= text.length; i++) {
+    const cur = new Array(m + 1);
+    cur[0] = 0;
+    const tc = text[i - 1];
+    for (let j = 1; j <= m; j++) {
+      const cost = tc === q[j - 1] ? 0 : 1;
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (i >= 2 && j >= 2 && tc === q[j - 2] && text[i - 2] === q[j - 1]) {
+        v = Math.min(v, prev2[j - 2] + 1);
+      }
+      cur[j] = v;
+    }
+    if (cur[m] <= k) return true;
+    prev2 = prev;
+    prev = cur;
+  }
+  return false;
+}
+
+const CJK_TOKEN_RE = /^[\u3400-\u9fff\uf900-\ufaff]+$/;
+
+function tokenizeSearch(str) {
+  const list = [];
+  const re = /[\u3400-\u9fff\uf900-\ufaff]+|[A-Za-z0-9_]+/g;
+  let m;
+  while ((m = re.exec(str))) list.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+  return list;
+}
+
+// 单个词元的模糊比对：英文等词按整词编辑距离，较长中文词允许词内近似子串
+function tokenFuzzyMatch(textTok, qTok) {
+  const k = fuzzyThreshold(qTok.length, true);
+  if (!k) return textTok === qTok;
+  if (qTok.length >= 3 && CJK_TOKEN_RE.test(qTok)) return approxSubstring(textTok, qTok, k);
+  return damerauWithin(textTok, qTok, k);
+}
+
+// 整词近似匹配：查询按词切分后，与文本中连续的同数量词元逐一近似比对
+function fuzzyWholeWordSpans(t, q) {
+  const spans = [];
+  const qTokens = tokenizeSearch(q);
+  if (!qTokens.length) return spans;
+  const textTokens = tokenizeSearch(t);
+  const p = qTokens.length;
+  for (let s = 0; s + p <= textTokens.length; s++) {
+    let ok = true;
+    for (let j = 0; j < p; j++) {
+      if (!tokenFuzzyMatch(textTokens[s + j].text, qTokens[j].text)) { ok = false; break; }
+    }
+    if (ok) {
+      for (let j = 0; j < p; j++) spans.push([textTokens[s + j].start, textTokens[s + j].end]);
+      s += p - 1;
+    }
+  }
+  return spans;
+}
+
+// 模糊匹配：容错查询中的错别字，可叠加大小写与全词开关
+function fuzzyMatches(text, query) {
+  const raw = text || '';
+  const t = searchOptions.caseSensitive ? raw : raw.toLowerCase();
+  const q = searchOptions.caseSensitive ? query : query.toLowerCase();
+  if (!t) return false;
+  if (searchOptions.wholeWord) {
+    // 已经精确命中整词则直接通过
+    const exact = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?<![A-Za-z0-9_])${exact}(?![A-Za-z0-9_])`).test(t)) return true;
+    return fuzzyWholeWordSpans(t, q).length > 0;
+  }
+  if (t.includes(q)) return true;
+  const k = fuzzyThreshold(q.length, false);
+  if (!k) return false;
+  return approxSubstring(t, q, k);
+}
+
+// 模糊匹配命中的片段位置（允许错别字），与 fuzzyMatches 的规则保持一致
+function findFuzzySpans(text, query) {
+  const spans = [];
+  const t = searchOptions.caseSensitive ? text : text.toLowerCase();
+  const q = searchOptions.caseSensitive ? query : query.toLowerCase();
+  if (!q) return spans;
+  const m = q.length;
+  const n = t.length;
+  const k = fuzzyThreshold(m, searchOptions.wholeWord);
+  if (searchOptions.wholeWord) {
+    // 精确命中的整词
+    const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?<![A-Za-z0-9_])${esc}(?![A-Za-z0-9_])`, 'g');
+    let match;
+    while ((match = re.exec(t))) {
+      if (!match[0]) { re.lastIndex++; continue; }
+      spans.push([match.index, match.index + match[0].length]);
+    }
+    // 近似命中的词元（支持多词查询逐词近似）
+    for (const [s, e] of fuzzyWholeWordSpans(t, q)) spans.push([s, e]);
+    return spans;
+  }
+  if (k === 0) {
+    let idx = 0;
+    while ((idx = t.indexOf(q, idx)) !== -1) {
+      spans.push([idx, idx + m]);
+      idx += m;
+    }
+    return spans;
+  }
+  const minL = Math.max(1, m - k);
+  const maxL = m + k;
+  let i = 0;
+  while (i <= n - minL) {
+    if (t.startsWith(q, i)) {
+      spans.push([i, i + m]);
+      i += m;
+      continue;
+    }
+    let bestDist = k + 1;
+    let bestLen = 0;
+    let bestDiff = Infinity;
+    const limit = Math.min(maxL, n - i);
+    for (let L = minL; L <= limit; L++) {
+      const d = damerauDistance(t.slice(i, i + L), q, k);
+      if (d > k) continue;
+      const diff = Math.abs(L - m);
+      if (d < bestDist || (d === bestDist && diff < bestDiff)
+        || (d === bestDist && diff === bestDiff && L > bestLen)) {
+        bestDist = d;
+        bestLen = L;
+        bestDiff = diff;
+      }
+    }
+    if (bestLen) {
+      spans.push([i, i + bestLen]);
+      i += bestLen;
+    } else {
+      i++;
+    }
+  }
+  return spans;
+}
+
+function spansToHighlightedHtml(text, spans) {
+  if (!spans.length) return escapeHtml(text);
+  spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let out = '';
+  let last = 0;
+  for (const [s0, e0] of spans) {
+    const s = Math.max(s0, last);
+    const e = Math.max(e0, last);
+    if (e <= s) continue;
+    out += escapeHtml(text.slice(last, s));
+    out += `<mark>${escapeHtml(text.slice(s, e))}</mark>`;
+    last = e;
+  }
+  out += escapeHtml(text.slice(last));
+  return out;
+}
+
 function highlight(text, field) {
   if (!currentQuery) return hyphenateHtml(escapeHtml(text));
   // 不在搜索范围内的字段不做高亮，保持结果与筛选范围一致
   if (field && !searchScopes.has(field)) return hyphenateHtml(escapeHtml(text));
-  const safe = escapeHtml(text);
-  const esc = currentQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  try {
-    return hyphenateHtml(safe.replace(new RegExp(esc, 'gi'), m => `<mark>${m}</mark>`));
-  } catch {
-    return hyphenateHtml(safe);
+  if (searchOptions.fuzzy && !searchOptions.regex) {
+    return hyphenateHtml(spansToHighlightedHtml(text, findFuzzySpans(text, currentQuery)));
   }
+  if (currentSearchInvalid || !currentSearchRegex) return hyphenateHtml(escapeHtml(text));
+  const re = new RegExp(currentSearchRegex.source, currentSearchRegex.flags + 'g');
+  const spans = [];
+  let m;
+  while ((m = re.exec(text))) {
+    // 零长度匹配：避免死循环，也不生成空高亮
+    if (!m[0]) { re.lastIndex++; continue; }
+    spans.push([m.index, m.index + m[0].length]);
+  }
+  return hyphenateHtml(spansToHighlightedHtml(text, spans));
 }
 
 // 社区译名与官方译名的字符级差异：返回标记数组，true 表示该字符在官方译名中找不到对应
@@ -749,14 +1033,26 @@ function computeFilteredEntries() {
   let entries = allEntries.slice();
 
   currentQuery = (document.getElementById('search-input').value || '').trim();
-  const q = currentQuery.toLowerCase();
-  if (q) {
-    entries = entries.filter(e =>
-      (searchScopes.has('key') && e.id.toLowerCase().includes(q)) ||
-      (searchScopes.has('source') && e.source.toLowerCase().includes(q)) ||
-      (searchScopes.has('official') && e.official.toLowerCase().includes(q)) ||
-      (searchScopes.has('community') && (e.community || []).some(c => c.translation.toLowerCase().includes(q)))
-    );
+  currentSearchRegex = null;
+  currentSearchInvalid = false;
+  if (currentQuery) {
+    const built = buildSearchRegex(currentQuery);
+    currentSearchRegex = built.regex;
+    currentSearchInvalid = built.invalid;
+    if (currentSearchInvalid) {
+      entries = [];
+    } else {
+      const re = currentSearchRegex;
+      const hit = searchOptions.fuzzy && !searchOptions.regex
+        ? s => fuzzyMatches(s, currentQuery)
+        : s => re.test(s || '');
+      entries = entries.filter(e =>
+        (searchScopes.has('key') && hit(e.id)) ||
+        (searchScopes.has('source') && hit(e.source)) ||
+        (searchScopes.has('official') && hit(e.official)) ||
+        (searchScopes.has('community') && (e.community || []).some(c => hit(c.translation)))
+      );
+    }
   }
 
   const filter = document.getElementById('filter-select').value;
@@ -1054,12 +1350,26 @@ function addPendingTranslation(entryId, translation) {
 }
 
 // 局部插入待提交项到当前 DOM（不触发全量重渲染，避免滚动跳动）
+// 输入重复译名时让已存在的同译名项闪黄，效果与批量选取的候选闪烁一致
+function flashDuplicateTranslation(entryId, translation) {
+  const item = document.querySelector(`.community-item[data-entry-id="${CSS.escape(entryId)}"][data-translation="${CSS.escape(translation)}"]`);
+  if (!item) return null;
+  item.classList.remove('flash-duplicate');
+  void item.offsetWidth; // 强制重排，重复触发时重新播放闪烁
+  item.classList.add('flash-duplicate');
+  clearTimeout(item.dataset.flashTimer || 0);
+  const timer = setTimeout(() => item.classList.remove('flash-duplicate'), 1800);
+  item.dataset.flashTimer = String(timer);
+  return item;
+}
+
 function insertPendingIntoDom(entryId, translation) {
   const entryLi = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
-  if (!entryLi) return;
+  if (!entryLi) return null;
   const choices = entryLi.querySelector('.choices');
   const item = buildCommunityItem(entryId, { translation, downloads: 0, state: 'pending' });
   choices.appendChild(item);
+  return item;
 }
 
 function removePending(entryId, translation) {
@@ -1191,47 +1501,70 @@ document.addEventListener('click', (e) => {
       const box = item.querySelector('.check');
       if (box) box.checked = false;
     } else {
-      const entryLi = item.closest('.entry');
-      entryLi.querySelectorAll('.community-item').forEach(it => {
-        it.classList.remove('selected');
-        const box = it.querySelector('.check');
-        if (box) box.checked = false;
-      });
-      for (const k of Array.from(selectedSet)) {
-        if (k.startsWith(entryId + '\0')) selectedSet.delete(k);
-      }
-      selectedSet.add(key);
-      item.classList.add('selected');
-      const box = item.querySelector('.check');
-      if (box) box.checked = true;
+      markCommunitySelected(entryId, item);
     }
     updateSelectedCount();
     resumeBatchSelectAfterPick(entryId); // 批量选取正在等待该条目时，点选后自动继续
     return;
   }
 
-  // 确定按钮：校验重名后加入
+  // 确定按钮：校验重名后加入，并选中新建的译名
   const submitBtn = e.target.closest('.submit-own');
   if (submitBtn) {
-    submitNewTranslation(submitBtn.closest('.entry'));
+    submitNewTranslation(submitBtn.closest('.entry'), true);
   }
 });
 
-function submitNewTranslation(entryLi) {
+// 将同一原文下的社区译名设为单选，并选中指定项（不负责计数与批量选取恢复）
+function markCommunitySelected(entryId, item) {
+  const entryLi = item.closest('.entry');
+  entryLi.querySelectorAll('.community-item').forEach(it => {
+    it.classList.remove('selected');
+    const box = it.querySelector('.check');
+    if (box) box.checked = false;
+  });
+  for (const k of Array.from(selectedSet)) {
+    if (k.startsWith(entryId + '\0')) selectedSet.delete(k);
+  }
+  selectedSet.add(itemKey(entryId, item.dataset.translation));
+  item.classList.add('selected');
+  const box = item.querySelector('.check');
+  if (box) box.checked = true;
+}
+
+function submitNewTranslation(entryLi, selectNew = false) {
   if (!entryLi) return;
   const entryId = entryLi.dataset.entryId;
   const input = entryLi.querySelector('.new-translation');
   const val = input.value.trim();
-  if (!val) { input.focus({ preventScroll: true }); return; }
+  if (!val) return;
 
   const entry = findEntry(entryId);
-  if (entry.official === val || (entry.community || []).some(c => c.translation === val)) {
-    showToast('译名已存在，不能重复', 'error');
+  if (entry.official === val) {
+    showToast('译名与官方译名相同，无需修改', 'error');
+    return;
+  }
+  const duplicate = (entry.community || []).find(c => c.translation === val);
+  if (duplicate) {
+    const item = flashDuplicateTranslation(entryId, val);
+    if (selectNew && item) {
+      markCommunitySelected(entryId, item);
+      updateSelectedCount();
+      resumeBatchSelectAfterPick(entryId);
+      inputDrafts.delete(entryId);
+      input.value = '';
+      input.focus({ preventScroll: true });
+    }
     return;
   }
 
   addPendingTranslation(entryId, val);
-  insertPendingIntoDom(entryId, val);
+  const item = insertPendingIntoDom(entryId, val);
+  if (selectNew && item) {
+    markCommunitySelected(entryId, item);
+    updateSelectedCount();
+    resumeBatchSelectAfterPick(entryId);
+  }
   inputDrafts.delete(entryId);
   input.value = ''; // 提交后清空输入框，方便继续输入下一个译名
   input.focus({ preventScroll: true });
@@ -1239,13 +1572,24 @@ function submitNewTranslation(entryLi) {
 
 // 触屏点击「确定」：在 pointerdown 阶段直接提交并阻止默认失焦，
 // 避免第一下只收起软键盘而没有创建译名，同时保持输入框聚焦方便连续输入
+let suppressTouchSubmitClick = false;
 document.addEventListener('pointerdown', (e) => {
+  suppressTouchSubmitClick = false; // 新的一次触摸开始，取消上一次点击抑制
   if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
   const submitBtn = e.target.closest?.('.submit-own');
   if (!submitBtn) return;
   e.preventDefault();
-  submitNewTranslation(submitBtn.closest('.entry'));
+  // 新建译名会插入到按钮上方导致按钮位移，浏览器随后补发的 click 可能落到新译名项上；
+  // 抑制这次由本次触摸产生的 click，避免刚选中又被切换/取消
+  suppressTouchSubmitClick = true;
+  submitNewTranslation(submitBtn.closest('.entry'), true);
 });
+document.addEventListener('click', (e) => {
+  if (!suppressTouchSubmitClick) return;
+  suppressTouchSubmitClick = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 // 滚动监听：按滚动位置重建挂载窗口，并记录视野锚点
 let scrollTicking = false;
@@ -1581,7 +1925,7 @@ document.addEventListener('keydown', (e) => {
   const input = e.target.closest?.('.new-translation');
   if (!input) return;
   e.preventDefault();
-  submitNewTranslation(input.closest('.entry'));
+  submitNewTranslation(input.closest('.entry'), false); // Enter 只创建，不改变当前选中项
 });
 
 document.getElementById('search-input').addEventListener('input', applyFilters);
@@ -1596,7 +1940,7 @@ function closeDropdowns(exceptRoot = null) {
 }
 
 document.addEventListener('pointerdown', (e) => {
-  if (!(e.target instanceof Element) || !e.target.closest('.cs, .ms')) closeDropdowns();
+  if (!(e.target instanceof Element) || !e.target.closest('.cs, .ms, .so')) closeDropdowns();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDropdowns();
@@ -1680,7 +2024,51 @@ function setupDropdown(root) {
   return root;
 }
 
+// 搜索选项齿轮菜单：前三项自由开关，正则表达式启用时禁用前三项
+function setupSearchOptions(root) {
+  const trigger = root.querySelector('.so-trigger');
+  const menu = root.querySelector('.so-menu');
+  const boxes = Array.from(menu.querySelectorAll('input[type="checkbox"]'));
+  const caseBox = boxes.find(b => b.value === 'case-sensitive');
+  const wholeBox = boxes.find(b => b.value === 'whole');
+  const fuzzyBox = boxes.find(b => b.value === 'fuzzy');
+  const regexBox = boxes.find(b => b.value === 'regex');
+  const others = [caseBox, wholeBox, fuzzyBox];
+
+  function sync() {
+    for (const b of others) b.disabled = regexBox.checked;
+    searchOptions.caseSensitive = caseBox.checked;
+    searchOptions.wholeWord = wholeBox.checked;
+    searchOptions.fuzzy = fuzzyBox.checked;
+    searchOptions.regex = regexBox.checked;
+  }
+
+  function setOpen(open) {
+    root.classList.toggle('open', open);
+    trigger.setAttribute('aria-expanded', String(open));
+    menu.hidden = !open;
+  }
+
+  trigger.addEventListener('click', () => {
+    const open = !root.classList.contains('open');
+    closeDropdowns(root);
+    setOpen(open);
+  });
+
+  menu.addEventListener('change', (e) => {
+    const box = e.target;
+    if (!box.matches('input[type="checkbox"]') || box.disabled) return;
+    sync();
+    root.dispatchEvent(new Event('change'));
+  });
+
+  dropdownClosers.set(root, () => setOpen(false));
+  sync();
+  return root;
+}
+
 setupDropdown(document.getElementById('search-scope')).addEventListener('change', applyFilters);
+setupSearchOptions(document.getElementById('search-options')).addEventListener('change', applyFilters);
 setupDropdown(document.getElementById('sort-select')).addEventListener('change', applyFilters);
 setupDropdown(document.getElementById('filter-select')).addEventListener('change', applyFilters);
 
@@ -1750,6 +2138,7 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
 
   const btn = document.getElementById('submit-all-btn');
   btn.disabled = true;
+  showToast('正在尝试提交，请稍候…', 'info', { sticky: true });
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
