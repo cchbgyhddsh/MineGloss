@@ -627,7 +627,8 @@ button:focus-visible {
    同时提升层级：search-box 作为 .px-box 自带 isolation 层叠上下文，
    不提升会被窄屏下一行的排序 / 筛选控件盖住 */
 .search-box:has(.ms-menu:not([hidden])),
-.search-box:has(.so-menu:not([hidden])) {
+.search-box:has(.so-menu:not([hidden])),
+.search-box:has(.sh:not([hidden])) {
   --px-border: var(--border-light);
   --px-drop: none;
   z-index: 3;
@@ -643,7 +644,7 @@ button:focus-visible {
   width: 4.8rem;
   /* 与搜索框内层同形状裁切，避免渐变遮罩盖住右侧折角 */
   clip-path: var(--px-inner-clip, none);
-  background: linear-gradient(90deg, rgba(15, 15, 15, 0) 0%, #0f0f0f 24%);
+  background: linear-gradient(90deg, rgba(15, 15, 15, 0) 0%, #0f0f0f 32%);
   pointer-events: none;
   z-index: 1;
 }
@@ -675,7 +676,7 @@ button:focus-visible {
   min-width: 0;
   width: 100%;
   /* 输入文字在紧贴漏斗左缘处截断，截断前由自漏斗向左的渐变完全淡出 */
-  padding: 0.5rem 3.6rem 0.5rem 0.65rem;
+  padding: 0.5rem 3.2rem 0.5rem 0.65rem;
   color: var(--text);
   background: transparent;
   border: none;
@@ -740,7 +741,7 @@ button:focus-visible {
   display: flex;
   align-items: center;
 }
-.search-box > .ms { right: 2.05rem; }
+.search-box > .ms { right: 1.62rem; }
 .search-box > .so { right: 0; padding-right: 0.3rem; }
 
 .ms-trigger,
@@ -794,7 +795,8 @@ button:focus-visible {
 
 .cs-menu,
 .ms-menu,
-.so-menu {
+.so-menu,
+.sh {
   --px-w: 1px;
   --px-border: var(--border-light);
   --px-fill: rgba(15, 15, 15, 0.94);
@@ -868,6 +870,49 @@ button:focus-visible {
 }
 .ms-option:has(input:disabled):hover { background: transparent; }
 .ms-option input:disabled { cursor: not-allowed; }
+
+/* 搜索历史：外框沿用下拉菜单样式，内部列表单独滚动，最多显示五条 */
+.search-box > .sh {
+  left: 0;
+  right: auto;
+  width: max-content;
+  min-width: 9rem;
+  max-width: min(100%, 24rem);
+  padding: 0;
+}
+.sh[hidden] { display: none; }
+.sh-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  /* 单项高度 = 0.85rem * 1.6 + 上下内边距 0.7rem ≈ 2.06rem，外加列表上下 padding 0.5rem */
+  max-height: calc(5 * 2.06rem + 0.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 隐藏原生滚动条，使用与列表 / 已选改动一致的覆盖式自制滚动条 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scrollbar-gutter: auto;
+}
+.sh-list::-webkit-scrollbar { display: none; }
+.sh-item {
+  flex: none;
+  align-self: stretch;
+  width: auto;
+  height: 2.06rem;
+  cursor: pointer;
+}
+/* 历史项不显示下拉选项的勾选标记，只高亮与当前输入相同的文字 */
+.sh-item::before { display: none; }
+.sh-match { color: var(--accent-deep); }
+.sh-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
 
 /* 取消最后一个搜索范围时抖动提示：至少保留一个字段 */
 .ms-menu.denied { animation: ms-deny 0.3s ease; }
@@ -2045,7 +2090,7 @@ html.keyboard-open .auto-panel {
   .toolbar-inner:has(.cs-trigger:focus) { overflow: visible; }
   #top-bar.collapsed .toolbar-inner { overflow: hidden; }
   .toolbar-inner > .search-box > input {
-    padding: 0.32rem 3.4rem 0.32rem 0.5rem;
+    padding: 0.32rem 3.05rem 0.32rem 0.5rem;
     font-size: 0.8rem;
   }
   .cs-trigger {
@@ -2054,7 +2099,7 @@ html.keyboard-open .auto-panel {
   }
   .ms-trigger,
   .so-trigger { padding: 0.15rem 0.3rem; }
-  .search-box > .ms { right: 1.9rem; }
+  .search-box > .ms { right: 1.55rem; }
   .search-fade { width: 4.4rem; }
   .search-box {
     grid-column: 1 / -1;
@@ -2495,7 +2540,7 @@ html[data-theme="light"] .modal .input-box {
   --px-inset: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
 }
 html[data-theme="light"] .search-fade {
-  background: linear-gradient(90deg, rgba(251, 248, 241, 0) 0%, #fbf8f1 24%);
+  background: linear-gradient(90deg, rgba(251, 248, 241, 0) 0%, #fbf8f1 32%);
 }
 html[data-theme="light"] .search-box:focus-within,
 html[data-theme="light"] .cs-trigger:focus {
@@ -2507,7 +2552,8 @@ html[data-theme="light"] .cs-trigger:focus {
     drop-shadow(0 -2px 0 rgba(124, 185, 124, 0.28));
 }
 html[data-theme="light"] .search-box:has(.ms-menu:not([hidden])),
-html[data-theme="light"] .search-box:has(.so-menu:not([hidden])) {
+html[data-theme="light"] .search-box:has(.so-menu:not([hidden])),
+html[data-theme="light"] .search-box:has(.sh:not([hidden])) {
   --px-border: #c9bfa9;
   --px-drop: none;
 }
@@ -2522,14 +2568,16 @@ html[data-theme="light"] .modal .input-box:focus-within {
 }
 html[data-theme="light"] .cs-menu,
 html[data-theme="light"] .ms-menu,
-html[data-theme="light"] .so-menu {
+html[data-theme="light"] .so-menu,
+html[data-theme="light"] .sh {
   --px-fill: rgba(251, 248, 241, 0.94);
   --px-border: #c9bfa9;
   --px-drop: none;
   --px-inset: inset 1px 1px 0 rgba(120, 100, 70, 0.08);
 }
 html[data-theme="light"] .cs-option:hover,
-html[data-theme="light"] .ms-option:hover { background: rgba(201, 191, 169, 0.25); }
+html[data-theme="light"] .ms-option:hover,
+html[data-theme="light"] .sh-item:hover { background: rgba(201, 191, 169, 0.25); }
 
 /* 已选改动与搜索高亮 */
 html[data-theme="light"] .change-item:hover {
