@@ -85,7 +85,7 @@
               <label class="ms-option" data-short="社区译名"><input type="checkbox" value="community" checked><span>社区译名</span></label>
             </div>
           </div>
-          <input id="search-input" type="text" placeholder="搜索：键 / 英文原文 / 官方译名 / 社区译名">
+          <input id="search-input" type="text" placeholder="搜索：键 英文原文 官方译名 社区译名">
           <span class="search-fade" aria-hidden="true"></span>
           <div id="search-options" class="so" aria-label="搜索选项">
             <button type="button" class="so-trigger" aria-haspopup="true" aria-expanded="false" aria-label="搜索选项" title="搜索选项">
@@ -296,6 +296,16 @@
       <div class="modal-actions">
         <button type="button" id="submit-cancel" class="modal-cancel px-box">取消</button>
         <button type="button" id="submit-confirm" class="modal-confirm px-box">确认提交</button>
+      </div>
+    </div>
+  </div>
+  <div id="reset-cache-modal" class="modal-overlay" hidden>
+    <div class="modal reset-modal px-box" role="dialog" aria-modal="true" aria-labelledby="reset-cache-title">
+      <h3 id="reset-cache-title">重新进入麦译拾遗？</h3>
+      <p class="reset-warning">此操作将清空本站所有本地缓存，包括数据缓存、搜索历史、已选改动、待提交的译名等，无法找回！</p>
+      <div class="modal-actions">
+        <button type="button" id="reset-cache-cancel" class="modal-cancel px-box">取消</button>
+        <button type="button" id="reset-cache-confirm" class="modal-confirm px-box">确认</button>
       </div>
     </div>
   </div>

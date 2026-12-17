@@ -25,6 +25,39 @@ let allEntries = [];          // 全部条目数据
 let countMap = new Map();     // itemKey -> 下载次数
 let localSubmissions = loadLocalSubmissions();
 const selectedSet = new Set(); // 已选译名 key
+const SELECTED_STORAGE_KEY = 'minegloss_selected';
+
+function loadSelectedSet() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SELECTED_STORAGE_KEY) || '[]');
+    if (!Array.isArray(list)) return;
+    for (const k of list) if (typeof k === 'string') selectedSet.add(k);
+  } catch {}
+}
+
+function saveSelectedSet() {
+  try {
+    localStorage.setItem(SELECTED_STORAGE_KEY, JSON.stringify(Array.from(selectedSet)));
+  } catch {}
+}
+
+// 清理已不存在条目 / 译名的选项，避免刷新后计数与实际不符
+function pruneSelectedSet() {
+  let changed = false;
+  for (const k of Array.from(selectedSet)) {
+    const idx = k.indexOf('\0');
+    if (idx < 0) { selectedSet.delete(k); changed = true; continue; }
+    const entry = findEntry(k.slice(0, idx));
+    const translation = k.slice(idx + 1);
+    if (!entry || !(entry.community || []).some(c => c.translation === translation)) {
+      selectedSet.delete(k);
+      changed = true;
+    }
+  }
+  if (changed) saveSelectedSet();
+}
+
+loadSelectedSet();
 let filteredEntries = [];     // 过滤+排序后的结果
 let refreshTimer = null;
 let currentQuery = '';
@@ -922,6 +955,7 @@ function renderData(enUs, zhCn, communityData) {
   // 刷新前记录视野锚点：数据更新后按锚点重建窗口，保证滚动位置不变
   const anchor = captureAnchor();
   allEntries = buildEntries(enUs, zhCn, communityData);
+  pruneSelectedSet();
   filteredEntries = computeFilteredEntries();
   invalidatePrefix();
   if (anchor) restoreAnchor(anchor);
@@ -1075,14 +1109,17 @@ function computeFilteredEntries() {
   return entries;
 }
 
-function applyFilters() {
+function applyFilters(options = {}) {
+  const keepScroll = !!(options && options.keepScroll);
+  const scrollState = keepScroll ? captureScrollPosition() : null;
   // 列表重新过滤后批量选取的进度下标失效，先终止
   if (batchSelect) stopBatchSelect('筛选条件已变化，批量选取已取消');
   filteredEntries = computeFilteredEntries();
   scrollJumpToken++; // 终止进行中的定位流程
   jumpInProgress = false;
   invalidatePrefix();
-  resetToTop();
+  if (keepScroll) restoreScrollPosition(scrollState);
+  else resetToTop();
   resetBackTopState();
   updateSelectedCount();
   updateViewAnchor();
@@ -1310,6 +1347,28 @@ function resetToTop() {
   else window.scrollTo(0, 0);
 }
 
+// 过滤条件切换时记录当前滚动位置，避免列表跳回顶部
+function captureScrollPosition() {
+  const raw = isNarrow()
+    ? document.getElementById('entries-section').scrollTop
+    : window.scrollY;
+  return { pos: viewportPosInList(), raw };
+}
+
+function restoreScrollPosition(state) {
+  const n = filteredEntries.length;
+  if (!state || !n) { resetToTop(); return; }
+  if (prefixDirty) rebuildPrefix();
+  const idx = indexAtPos(state.pos);
+  const start = Math.max(0, idx - OVERSCAN_ABOVE);
+  mountWindow(start, Math.min(n, start + WINDOW_SIZE));
+  // 恢复原滚动偏移；过滤后内容变短时浏览器会夹紧，再按实际位置修正挂载窗口
+  if (isNarrow()) document.getElementById('entries-section').scrollTop = state.raw;
+  else window.scrollTo(0, state.raw);
+  updateWindow();
+  updateListScrollbar();
+}
+
 function updateSelectedCount() {
   document.getElementById('selected-count').textContent = selectedSet.size;
   renderChangesPanel();
@@ -1377,6 +1436,7 @@ function removePending(entryId, translation) {
   if (!entry) return;
   entry.community = (entry.community || []).filter(c => !(c.translation === translation && c.state === 'pending'));
   selectedSet.delete(itemKey(entryId, translation));
+  saveSelectedSet();
   localSubmissions = localSubmissions.filter(s => !(s.entry_id === entryId && s.translation === translation && s.state === 'pending'));
   saveLocalSubmissions(localSubmissions);
   // 局部移除 DOM，避免全量重渲染导致滚动跳动
@@ -1497,6 +1557,7 @@ document.addEventListener('click', (e) => {
         return;
       }
       selectedSet.delete(key);
+      saveSelectedSet();
       item.classList.remove('selected');
       const box = item.querySelector('.check');
       if (box) box.checked = false;
@@ -1527,6 +1588,7 @@ function markCommunitySelected(entryId, item) {
     if (k.startsWith(entryId + '\0')) selectedSet.delete(k);
   }
   selectedSet.add(itemKey(entryId, item.dataset.translation));
+  saveSelectedSet();
   item.classList.add('selected');
   const box = item.querySelector('.check');
   if (box) box.checked = true;
@@ -1962,7 +2024,7 @@ function setupDropdown(root) {
       // 搜索框占位文案跟随勾选的字段变化
       const labels = boxes.filter(b => checked.has(b.value))
         .map(b => b.closest('.ms-option').dataset.short || b.value);
-      searchInput.placeholder = `搜索：${labels.join(' / ')}`;
+      searchInput.placeholder = `搜索：${labels.join(' ')}`;
       searchScopes = new Set(checked);
       return;
     }
@@ -2067,8 +2129,8 @@ function setupSearchOptions(root) {
   return root;
 }
 
-setupDropdown(document.getElementById('search-scope')).addEventListener('change', applyFilters);
-setupSearchOptions(document.getElementById('search-options')).addEventListener('change', applyFilters);
+setupDropdown(document.getElementById('search-scope')).addEventListener('change', () => applyFilters({ keepScroll: true }));
+setupSearchOptions(document.getElementById('search-options')).addEventListener('change', () => applyFilters({ keepScroll: true }));
 setupDropdown(document.getElementById('sort-select')).addEventListener('change', applyFilters);
 setupDropdown(document.getElementById('filter-select')).addEventListener('change', applyFilters);
 
@@ -2218,6 +2280,60 @@ function promptSubmitConfirm(pending) {
     cancelBtn.addEventListener('click', onCancel);
     overlay.addEventListener('click', onOverlay);
     document.addEventListener('keydown', onKey);
+  });
+}
+
+// 清空缓存确认弹窗：确认返回 true
+function promptResetCache() {
+  const overlay = document.getElementById('reset-cache-modal');
+  const confirmBtn = document.getElementById('reset-cache-confirm');
+  const cancelBtn = document.getElementById('reset-cache-cancel');
+  if (!overlay) return Promise.resolve(false);
+  overlay.hidden = false;
+  cancelBtn.focus();
+
+  return new Promise(resolve => {
+    function cleanup() {
+      overlay.hidden = true;
+      confirmBtn.removeEventListener('click', onConfirm);
+      cancelBtn.removeEventListener('click', onCancel);
+      overlay.removeEventListener('click', onOverlay);
+      document.removeEventListener('keydown', onKey);
+    }
+    function onConfirm() { cleanup(); resolve(true); }
+    function onCancel() { cleanup(); resolve(false); }
+    function onOverlay(e) { if (e.target === overlay) onCancel(); }
+    function onKey(e) { if (e.key === 'Escape') onCancel(); }
+    confirmBtn.addEventListener('click', onConfirm);
+    cancelBtn.addEventListener('click', onCancel);
+    overlay.addEventListener('click', onOverlay);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+async function clearAllCaches() {
+  try { localStorage.clear(); } catch {}
+  try { sessionStorage.clear(); } catch {}
+  try {
+    for (const part of document.cookie.split(';')) {
+      const name = part.split('=')[0].trim();
+      if (name) document.cookie = `${name}=; path=/; max-age=0`;
+    }
+  } catch {}
+  try {
+    if (window.caches && typeof caches.keys === 'function') {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+  } catch {}
+}
+
+const brandLogo = document.querySelector('.brand-logo');
+if (brandLogo) {
+  brandLogo.addEventListener('click', async () => {
+    if (!(await promptResetCache())) return;
+    await clearAllCaches();
+    location.reload();
   });
 }
 
@@ -2679,6 +2795,7 @@ function applyEntrySelection(entryId, translation) {
   const prefix = entryId + '\0';
   for (const k of Array.from(selectedSet)) if (k.startsWith(prefix)) selectedSet.delete(k);
   selectedSet.add(itemKey(entryId, translation));
+  saveSelectedSet();
   const entryLi = document.querySelector(`.entry[data-entry-id="${CSS.escape(entryId)}"]`);
   if (!entryLi) return;
   entryLi.querySelectorAll('.community-item').forEach(it => {
