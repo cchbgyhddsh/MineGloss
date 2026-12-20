@@ -64,8 +64,24 @@
       <div class="top-actions">
         <div class="top-actions-inner">
           <span class="selected-info">已选 <span id="selected-count">0</span> 条</span>
-          <button type="button" id="submit-all-btn" class="px-box">提交译名</button>
-          <button type="button" id="download-btn" class="px-box">下载所选译名</button>
+          <button type="button" id="file-btn" class="px-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            文件
+          </button>
+          <button type="button" id="submit-all-btn" class="px-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 16V4M7 9l5-5 5 5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            提交
+          </button>
+          <button type="button" id="download-btn" class="px-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 4v12M7 11l5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            下载
+          </button>
         </div>
       </div>
     </div>
@@ -149,8 +165,8 @@
       </div>
       <ul id="entries-list"></ul>
     </section>
-    <aside id="changes-panel" class="px-box">
-      <div class="changes-inner px-box">
+    <aside id="changes-panel" class="px-box px-fold">
+      <div class="changes-inner px-box px-fold">
         <h2>已选改动</h2>
         <div id="changes-scroll" class="changes-scroll">
           <ul id="changes-list"></ul>
@@ -175,7 +191,7 @@
     <section id="auto-replace-panel" class="auto-panel px-box" aria-label="批量替换" hidden>
       <div class="auto-panel-head">
         <h3>批量替换</h3>
-        <button type="button" class="auto-panel-close px-box" aria-label="关闭批量替换"><span class="x-mark" aria-hidden="true"></span></button>
+        <button type="button" class="auto-panel-close" aria-label="关闭批量替换" data-no-tip><span class="x-mark" aria-hidden="true"></span></button>
       </div>
       <label class="auto-field">
         <span>查找内容</span>
@@ -191,13 +207,17 @@
     <section id="auto-select-panel" class="auto-panel px-box" aria-label="批量选取" hidden>
       <div class="auto-panel-head">
         <h3>批量选取</h3>
-        <button type="button" class="auto-panel-close px-box" aria-label="关闭批量选取"><span class="x-mark" aria-hidden="true"></span></button>
+        <button type="button" class="auto-panel-close" aria-label="关闭批量选取" data-no-tip><span class="x-mark" aria-hidden="true"></span></button>
       </div>
       <label class="auto-field">
         <span>匹配内容</span>
         <span class="input-box px-box"><input id="auto-select-query" type="text" autocomplete="off" placeholder="社区译名中含有---"></span>
       </label>
-      <button type="button" id="auto-select-ignore" class="auto-toggle px-box" aria-pressed="false">已有选择项：无视</button>
+      <label class="mc-switch auto-ignore-switch">
+        <input type="checkbox" id="auto-select-ignore" checked>
+        <span class="mc-switch-track" aria-hidden="true"></span>
+        <span class="mc-switch-label">忽略已有选择项</span>
+      </label>
       <button type="button" id="auto-select-run" class="auto-run px-box">开始选取</button>
       <div id="auto-select-wait" class="auto-wait" hidden>
         <button type="button" id="auto-select-skip" class="px-box">跳过此条</button>
@@ -270,7 +290,7 @@
   <div id="toast-layer" class="toast-layer" aria-live="polite" aria-atomic="true"></div>
 
   <div id="download-modal" class="modal-overlay" hidden>
-    <div class="modal px-box" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+    <div class="modal px-box px-fold" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
       <h3 id="download-modal-title">下载资源包</h3>
       <label>
         <span>文件名 <em>（必填）</em></span>
@@ -288,9 +308,9 @@
     </div>
   </div>
   <div id="submit-modal" class="modal-overlay" hidden>
-    <div class="modal submit-modal px-box" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
+    <div class="modal submit-modal px-box px-fold" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
       <h3 id="submit-modal-title">确认提交译名</h3>
-      <p class="submit-warning">提交后将无法删除，请务必先确认以下待提交内容：</p>
+      <p class="submit-warning">仅能提交原版键！提交后将无法删除，请务必先确认以下待提交内容：</p>
       <ul id="submit-modal-list" class="submit-preview-list"></ul>
       <p id="submit-modal-empty" class="submit-preview-empty" hidden>没有待提交的译名</p>
       <div class="modal-actions">
@@ -299,8 +319,81 @@
       </div>
     </div>
   </div>
+  <div id="file-modal" class="modal-overlay" hidden>
+    <div class="modal submit-modal file-modal px-box px-fold" role="dialog" aria-modal="true" aria-labelledby="file-modal-title">
+      <h3 id="file-modal-title">译名文件</h3>
+      <div id="file-main-view" class="file-view">
+        <p class="file-hint">请选择各文件的显示位置，按序加载：</p>
+        <ul id="file-list" class="file-list" aria-label="译名文件列表"></ul>
+        <div class="modal-actions file-main-actions">
+          <label class="file-check file-original-only mc-switch">
+            <input type="checkbox" id="file-original-only">
+            <span class="mc-switch-track" aria-hidden="true"></span>
+            <span class="mc-switch-label">仅使用原版键</span>
+          </label>
+          <button type="button" id="file-upload-btn" class="modal-cancel px-box">上传文件</button>
+          <button type="button" id="file-paste-btn" class="modal-cancel px-box">粘贴 JSON</button>
+          <button type="button" id="file-apply-btn" class="modal-confirm px-box">确认应用</button>
+        </div>
+      </div>
+      <div id="file-upload-view" class="file-view" hidden>
+        <div class="file-field">
+          <span>文件名称</span>
+          <span class="input-box px-box"><input id="file-upload-name" type="text" maxlength="100" autocomplete="off" placeholder="输入文件名称"></span>
+        </div>
+        <div id="file-upload-candidates" class="file-candidates" hidden>
+          <p id="file-upload-candidates-title" class="file-candidates-title"></p>
+          <div id="file-upload-candidate-list" class="file-candidate-list"></div>
+        </div>
+        <p id="file-upload-error" class="file-view-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" id="file-upload-cancel" class="modal-cancel px-box">取消</button>
+          <button type="button" id="file-upload-repick" class="modal-cancel px-box">重新上传</button>
+          <button type="button" id="file-upload-confirm" class="modal-confirm px-box">确定</button>
+        </div>
+      </div>
+      <div id="file-paste-view" class="file-view" hidden>
+        <div class="file-field">
+          <span>文件名称</span>
+          <span class="input-box px-box"><input id="file-paste-name" type="text" maxlength="100" autocomplete="off" placeholder="输入文件名称"></span>
+        </div>
+        <div class="file-field file-code-field">
+          <div class="code-editor px-box" data-code-editor data-language="json">
+            <div class="code-editor-bar">
+              <span class="code-editor-title"><span class="code-editor-dot" aria-hidden="true"></span>JSON</span>
+              <div class="code-editor-actions">
+                <button type="button" class="code-editor-btn" data-code-action="clear">清空</button>
+                <button type="button" class="code-editor-btn" data-code-action="copy">复制</button>
+                <button type="button" class="code-editor-btn" data-code-action="unicode">Unicode解码</button>
+                <button type="button" class="code-editor-btn" data-code-action="format">整理格式</button>
+              </div>
+            </div>
+            <div class="code-editor-body">
+              <div class="code-editor-gutter" aria-hidden="true">
+                <div class="code-editor-gutter-inner"></div>
+                <div class="code-editor-gutter-active"></div>
+                <div class="code-editor-gutter-error"></div>
+              </div>
+              <div class="code-editor-main">
+                <div class="code-editor-active-line" aria-hidden="true"></div>
+                <div class="code-editor-error-line" aria-hidden="true"></div>
+                <pre class="code-editor-highlight" aria-hidden="true"><code></code></pre>
+                <textarea id="file-paste-code" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="JSON 内容" placeholder='点击或粘贴 JSON 内容，例如 {"key": "value"}'></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p id="file-paste-status" class="file-view-status" hidden></p>
+        <div class="modal-actions">
+          <button type="button" id="file-paste-cancel" class="modal-cancel px-box">取消</button>
+          <button type="button" id="file-paste-confirm" class="modal-confirm px-box">确定</button>
+        </div>
+      </div>
+      <input type="file" id="file-upload-input" class="file-input-hidden" accept=".json,.zip,application/json,application/zip">
+    </div>
+  </div>
   <div id="reset-cache-modal" class="modal-overlay" hidden>
-    <div class="modal reset-modal px-box" role="dialog" aria-modal="true" aria-labelledby="reset-cache-title">
+    <div class="modal reset-modal px-box px-fold" role="dialog" aria-modal="true" aria-labelledby="reset-cache-title">
       <h3 id="reset-cache-title">重新进入麦译拾遗？</h3>
       <p class="reset-warning">此操作将清空本站所有本地缓存，包括数据缓存、搜索历史、已选改动、待提交的译名等，无法找回！</p>
       <div class="modal-actions">
