@@ -22,6 +22,11 @@ const WINDOW_SIZE = 30; // 滚动区域最多同时挂载的条目数，超出�
 const OVERSCAN_ABOVE = 5; // 窗口顶部额外保留的条目数，减少向上滚动时的重建频率
 
 let allEntries = [];          // 全部条目数据
+let officialEnUsData = {};    // 当前加载的英文原文原始数据
+let officialZhCnData = {};    // 当前加载的标准译文原始数据
+let officialCommunityData = {}; // 当前加载的社区译名数据库数据
+const uploadedTranslationStates = new Map(); // 隐藏表：记录用户上传的新译名状态（itemKey -> pending/review）
+let customFileEntriesActive = false; // 已通过文件弹窗应用自定义数据时不自动覆盖
 let countMap = new Map();     // itemKey -> 下载次数
 let localSubmissions = loadLocalSubmissions();
 const selectedSet = new Set(); // 已选译名 key
@@ -145,65 +150,6 @@ document.addEventListener('copy', e => {
   e.clipboardData.setData('text/plain', text.replace(/\u00AD/g, ''));
 });
 
-// ---------- 折角尺寸分组：a/b/c 固定值 + 滑动区元素按宽度自适应 ----------
-const PX_BOX_FOLD_A = '2.5px'; // 卡片、已选改动外框、各类弹窗等大容器
-const PX_BOX_FOLD_B = '1.5px';   // 窄屏折叠按钮、右下角悬浮按钮
-const PX_BOX_FOLD_C = '2px'; // 其余按钮、输入框、选择框
-const PX_BOX_WIDTH_RATIO = 0.01; // 滑动区元素：每格约为宽度的 1%
-const PX_BOX_WIDTH_MIN = 1.25;   // 滑动区元素最小 1.25px
-const PX_BOX_WIDTH_MAX = 2.5;    // 滑动区元素最大 2.5px（与 a 对齐）
-const PX_BOX_GROUP_A = '.entry, #changes-panel, .changes-inner, .modal, .auto-panel, .toast, .load-error';
-const PX_BOX_GROUP_B = '#topbar-toggle, .auto-fab, .mc-tip, .del-btn, .auto-panel-close';
-const PX_BOX_GROUP_C = 'button, .input-box, .search-box, .cs-trigger, .cs-menu, .ms-menu, .so-menu, .sh';
-
-function pxBoxCellValue(el) {
-  if (el.matches(PX_BOX_GROUP_B)) return PX_BOX_FOLD_B;
-  if (el.matches(PX_BOX_GROUP_A)) return PX_BOX_FOLD_A;
-  if (el.matches(PX_BOX_GROUP_C)) return PX_BOX_FOLD_C;
-  // 滑动区其余元素（社区译名 chip、标签、已选改动条目）：按宽度决定
-  const w = el.getBoundingClientRect().width;
-  const cell = Math.max(PX_BOX_WIDTH_MIN, Math.min(PX_BOX_WIDTH_MAX, w * PX_BOX_WIDTH_RATIO));
-  return (Math.round(cell * 100) / 100) + 'px';
-}
-function applyPxBoxCell(el) {
-  const value = pxBoxCellValue(el);
-  if (el.style.getPropertyValue('--px-cs') !== value) el.style.setProperty('--px-cs', value);
-}
-
-const trackedPxBoxes = new Set();
-const pxBoxResizeObserver = new ResizeObserver(entries => {
-  for (const entry of entries) applyPxBoxCell(entry.target);
-});
-function trackPxBox(el) {
-  if (!el.classList || !el.classList.contains('px-box') || trackedPxBoxes.has(el)) return;
-  trackedPxBoxes.add(el);
-  applyPxBoxCell(el);
-  pxBoxResizeObserver.observe(el);
-}
-function untrackPxBox(el) {
-  if (!trackedPxBoxes.has(el)) return;
-  trackedPxBoxes.delete(el);
-  pxBoxResizeObserver.unobserve(el);
-}
-function trackPxBoxTree(node) {
-  if (node.nodeType !== 1) return;
-  trackPxBox(node);
-  node.querySelectorAll('.px-box').forEach(trackPxBox);
-}
-function untrackPxBoxTree(node) {
-  if (node.nodeType !== 1) return;
-  untrackPxBox(node);
-  node.querySelectorAll('.px-box').forEach(untrackPxBox);
-}
-document.querySelectorAll('.px-box').forEach(trackPxBox);
-// 动态创建 / 虚拟列表卸载的折角元素自动纳入或移出监听
-new MutationObserver(mutations => {
-  for (const m of mutations) {
-    for (const node of m.removedNodes) untrackPxBoxTree(node);
-    for (const node of m.addedNodes) trackPxBoxTree(node);
-  }
-}).observe(document.body, { childList: true, subtree: true });
-
 // ---------- 右上角消息提示：替代原生 alert，像素风浮层，3 秒后自动退场 ----------
 const TOAST_ICONS = { success: './images/accept.png', error: './images/fail.png', info: './images/log.png' };
 // 首屏即预加载提示图标，避免消息浮层出现 / 退场时图片才加载导致闪烁或缺失
@@ -234,7 +180,7 @@ function showToast(message, type = 'info', options = {}) {
   const layer = document.getElementById('toast-layer');
   if (!layer) return;
   const el = document.createElement('div');
-  el.className = 'toast px-box';
+  el.className = 'toast px-box px-fold';
   el.setAttribute('role', 'status');
   el.innerHTML = `<img class="toast-icon" src="${TOAST_ICONS[next.type]}" alt="" aria-hidden="true">`
     + '<div class="toast-body">'
@@ -295,6 +241,7 @@ function initTooltips() {
 }
 
 function tipText(el) {
+  if (el.hasAttribute('data-no-tip')) return '';
   return (el.dataset.tip || el.getAttribute('aria-label') || '').trim();
 }
 
@@ -306,7 +253,7 @@ function showTip(target, x, y) {
   tipTouchTimer = 0;
   if (!tipEl) {
     tipEl = document.createElement('div');
-    tipEl.className = 'mc-tip px-box';
+    tipEl.className = 'mc-tip px-box px-fold';
     document.body.appendChild(tipEl);
   }
   tipTarget = target;
@@ -754,16 +701,18 @@ function highlight(text, field) {
   return hyphenateHtml(spansToHighlightedHtml(text, spans));
 }
 
-// 社区译名与官方译名的字符级差异：返回标记数组，true 表示该字符在官方译名中找不到对应
+// 社区译名与官方译名的字符级差异：
+// mask 标记译名中在官方译名里找不到对应的字符；seams 记录官方译名中被删去字符所在的译名接缝位置
 function diffMask(translation, official) {
   const a = Array.from(translation);
   const b = Array.from(official);
   const n = a.length;
   const m = b.length;
   const mask = new Array(n).fill(false);
-  if (!n || !m) return mask;
+  const seams = new Set();
+  if (!n || !m) return { mask, seams };
   // 超长文本放弃逐字符比对，避免 O(n*m) 计算拖慢渲染
-  if (n * m > 250000) return mask;
+  if (n * m > 250000) return { mask, seams };
   const w = m + 1;
   const dp = new Uint16Array((n + 1) * w);
   for (let i = n - 1; i >= 0; i--) {
@@ -779,16 +728,19 @@ function diffMask(translation, official) {
   while (i < n && j < m) {
     if (a[i] === b[j]) { i++; j++; }
     else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) { mask[i] = true; i++; }
-    else { j++; }
+    else { seams.add(i); j++; }
   }
   for (; i < n; i++) mask[i] = true;
-  return mask;
+  for (; j < m; j++) seams.add(i);
+  return { mask, seams };
 }
 
 // 社区译名文本：差异高亮与搜索高亮可叠加，差异部分仅在卡片聚焦时显色（样式控制）
 function communityTextHtml(translation, official) {
-  const mask = official ? diffMask(translation, official) : null;
-  if (!mask || !mask.includes(true)) return highlight(translation, 'community');
+  const diff = official ? diffMask(translation, official) : null;
+  const mask = diff ? diff.mask : null;
+  const seams = diff ? diff.seams : null;
+  if (!mask || (!mask.includes(true) && !(seams && seams.size))) return highlight(translation, 'community');
   const chars = Array.from(translation);
   let html = '';
   let buf = '';
@@ -799,7 +751,14 @@ function communityTextHtml(translation, official) {
     html += bufDiff ? `<span class="diff">${part}</span>` : part;
     buf = '';
   };
-  for (let i = 0; i < chars.length; i++) {
+  for (let i = 0; i <= chars.length; i++) {
+    // 接缝紧邻差异高亮文字时不显示，避免与高亮文字挤在一起
+    const atDiffEdge = (i > 0 && mask[i - 1]) || (i < chars.length && mask[i]);
+    if (seams && seams.has(i) && !atDiffEdge) {
+      flush();
+      html += '<span class="diff-seam" aria-hidden="true"></span>';
+    }
+    if (i === chars.length) break;
     if (mask[i] !== bufDiff) { flush(); bufDiff = mask[i]; }
     buf += chars[i];
   }
@@ -952,6 +911,11 @@ function buildEntries(enUs, zhCn, communityData) {
 }
 
 function renderData(enUs, zhCn, communityData) {
+  officialEnUsData = enUs || {};
+  officialZhCnData = zhCn || {};
+  officialCommunityData = (communityData && communityData.community) || {};
+  // 应用了自定义文件后，定时刷新只更新原始数据，不覆盖当前卡片
+  if (customFileEntriesActive) return;
   // 刷新前记录视野锚点：数据更新后按锚点重建窗口，保证滚动位置不变
   const anchor = captureAnchor();
   allEntries = buildEntries(enUs, zhCn, communityData);
@@ -1012,17 +976,28 @@ async function refreshData() {
   } catch {}
 }
 
+const TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
+
 // 社区译名项 HTML：批量渲染时用字符串拼接，比逐个 createElement 快得多
-function communityItemHtml(entryId, c, official) {
+function communityItemHtml(entryId, c, official, hideMeta = false) {
   const selected = selectedSet.has(itemKey(entryId, c.translation)) ? ' selected' : '';
+  const zhOfficial = Object.prototype.hasOwnProperty.call(officialZhCnData, entryId) ? officialZhCnData[entryId] : (official || '');
+  const isZhOfficial = !!c.translation && c.translation === zhOfficial;
   let tagHtml = '';
-  const isPendingState = c.state === 'pending' || c.state === 'review';
-  if (isPendingState) {
-    const pending = c.state === 'pending';
-    tagHtml = `<span class="tag px-box ${pending ? 'tag-pending' : 'tag-review'}">${pending ? '待提交' : '待审核'}</span>`;
-    if (pending) tagHtml += '<button type="button" class="del-btn px-box" data-tip="删除"><span class="x-mark" aria-hidden="true"></span></button>';
+  let dlCountHtml = '';
+  if (!hideMeta) {
+    if (isZhOfficial) {
+      tagHtml = '<span class="tag tag-original">官方译名</span>';
+    } else {
+      const isPendingState = c.state === 'pending' || c.state === 'review';
+      if (isPendingState) {
+        const pending = c.state === 'pending';
+        tagHtml = `<span class="tag ${pending ? 'tag-pending' : 'tag-review'}">${pending ? '待提交' : '待审核'}</span>`;
+        if (pending) tagHtml += `<button type="button" class="del-btn file-action-btn" data-tip="删除" aria-label="删除">${TRASH_ICON_SVG}</button>`;
+      }
+      dlCountHtml = isPendingState ? '' : `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`;
+    }
   }
-  const dlCountHtml = isPendingState ? '' : `<span class="dl-count">已下载 ${c.downloads || 0} 次</span>`;
   return `<div class="community-item px-box${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
     + `<input type="checkbox" class="check" tabindex="-1" aria-hidden="true"${selected ? ' checked' : ''}>`
@@ -1035,25 +1010,29 @@ function communityItemHtml(entryId, c, official) {
 function buildCommunityItem(entryId, c) {
   const entry = findEntry(entryId);
   const wrap = document.createElement('div');
-  wrap.innerHTML = communityItemHtml(entryId, c, entry ? entry.official : '');
+  wrap.innerHTML = communityItemHtml(entryId, c, entry ? entry.official : '', !!(entry && entry.isNonOriginalKey));
   return wrap.firstElementChild;
 }
 
 function buildEntry(e) {
   const li = document.createElement('li');
-  li.className = 'entry px-box';
+  li.className = 'entry px-box px-fold';
   li.dataset.entryId = e.id;
 
-  const community = (e.community || []).slice().sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
+  const stateRank = c => (c.state === 'pending' ? 2 : c.state === 'review' ? 1 : 0);
+  const community = (e.community || []).slice().sort((a, b) => stateRank(a) - stateRank(b) || (b.downloads || 0) - (a.downloads || 0));
   const draft = inputDrafts.get(e.id) || '';
+  const fileBadge = (Array.isArray(e.fileLabels) ? e.fileLabels : [])
+    .map(name => `<span class="key-file-badge" data-tip="${escapeHtml(name)}"><span class="key-file-badge-text">${escapeHtml(name)}</span></span>`)
+    .join('');
   li.innerHTML = `
     <div class="entry-left">
-      <div class="key">${highlight(e.id, 'key')}</div>
+      <div class="key">${fileBadge}${highlight(e.id, 'key')}</div>
       <div class="source">${highlight(e.source, 'source')}</div>
       <div class="official">${highlight(e.official, 'official')}</div>
     </div>
     <div class="entry-right">
-      <div class="choices">${community.map(c => communityItemHtml(e.id, c, e.official)).join('')}</div>
+      <div class="choices">${community.map(c => communityItemHtml(e.id, c, e.official, !!e.isNonOriginalKey)).join('')}</div>
       <div class="submit-row">
         <span class="input-box px-box"><input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" enterkeyhint="done" value="${escapeHtml(draft)}"></span>
         <button type="button" class="submit-own px-box">确定</button>
@@ -1438,6 +1417,7 @@ function removePending(entryId, translation) {
   selectedSet.delete(itemKey(entryId, translation));
   saveSelectedSet();
   localSubmissions = localSubmissions.filter(s => !(s.entry_id === entryId && s.translation === translation && s.state === 'pending'));
+  uploadedTranslationStates.delete(itemKey(entryId, translation));
   saveLocalSubmissions(localSubmissions);
   // 局部移除 DOM，避免全量重渲染导致滚动跳动
   const item = document.querySelector(`.community-item[data-entry-id="${entryId}"][data-translation="${CSS.escape(translation)}"]`);
@@ -1448,6 +1428,8 @@ function removePending(entryId, translation) {
 function setReview(entryId, translation) {
   const c = findCommunity(entryId, translation);
   if (c) c.state = 'review';
+  const key = itemKey(entryId, translation);
+  if (uploadedTranslationStates.has(key)) uploadedTranslationStates.set(key, 'review');
   const sub = localSubmissions.find(s => s.entry_id === entryId && s.translation === translation);
   if (sub) sub.state = 'review';
 }
@@ -1717,7 +1699,20 @@ function updateListScrollbar() {
   if (!listScrollbar || !listScrollbarThumb) return;
   const target = scrollbarTarget();
   // 窄屏容器的吸顶由 CSS sticky 完成，这里只更新滑块位置，避免 JS 补偿滞后
-  const trackH = Math.max(0, target.view - 16); // 上下各留 8px
+  let visibleH = target.view;
+  if (NARROW_LAYOUT.matches) {
+    listScrollbar.style.top = '';
+    listScrollbar.style.bottom = '';
+  } else {
+    // 宽屏滚动条只覆盖顶栏与页脚之间的可见列表区域，避免压到顶栏和下拉菜单
+    const header = document.getElementById('top-bar');
+    const headerH = header ? Math.max(0, Math.ceil(header.getBoundingClientRect().bottom)) : 0;
+    const footerH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--site-footer-h')) || 0;
+    listScrollbar.style.top = headerH + 'px';
+    listScrollbar.style.bottom = Math.ceil(footerH) + 'px';
+    visibleH = Math.max(0, window.innerHeight - headerH - footerH);
+  }
+  const trackH = Math.max(0, visibleH - 16); // 上下各留 8px
   const maxScroll = Math.max(0, target.total - target.view);
   if (target.total <= target.view + 4 || trackH < 40) {
     listScrollbar.classList.remove('active');
@@ -1763,6 +1758,7 @@ if (listScrollbarThumb) {
 // 列表区尺寸变化（折叠顶栏、旋转屏幕等）或页面内容高度变化时重新计算滑块几何
 const scrollbarResizeObserver = new ResizeObserver(() => requestAnimationFrame(updateListScrollbar));
 scrollbarResizeObserver.observe(document.getElementById('entries-section'));
+scrollbarResizeObserver.observe(document.getElementById('top-bar'));
 scrollbarResizeObserver.observe(document.body);
 window.addEventListener('resize', () => requestAnimationFrame(updateListScrollbar));
 
@@ -1848,6 +1844,7 @@ function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extr
   window.addEventListener('scroll', schedule, true);
   if (typeof NARROW_LAYOUT !== 'undefined') NARROW_LAYOUT.addEventListener('change', schedule);
   schedule();
+  return { update, schedule };
 }
 
 const changesScrollEl = document.getElementById('changes-scroll');
@@ -1858,7 +1855,7 @@ if (changesScrollEl) {
     () => changesScrollEl,
     [changesScrollEl],
     [changesListEl || changesScrollEl],
-    65,
+    45,
     'overlay-scrollbar--changes'
   );
 }
@@ -2195,7 +2192,10 @@ function setupSearchHistory() {
         + escapeHtml(text.slice(idx + q.length));
     };
     list.innerHTML = items.map(x =>
-      `<button type="button" class="cs-option sh-item" role="option" aria-selected="false" data-query="${escapeHtml(x)}"><span class="sh-text">${highlight(x)}</span></button>`
+      `<div class="cs-option sh-item" role="option" aria-selected="false" data-query="${escapeHtml(x)}">`
+      + `<button type="button" class="sh-pick"><span class="sh-text">${highlight(x)}</span></button>`
+      + `<button type="button" class="sh-del file-action-btn" aria-label="删除搜索历史" data-tip="删除">${TRASH_ICON_SVG}</button>`
+      + '</div>'
     ).join('');
     list.scrollTop = 0;
     root.hidden = false;
@@ -2221,6 +2221,18 @@ function setupSearchHistory() {
     if (e.target.closest('.sh-item')) e.preventDefault();
   });
   root.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('.sh-del');
+    if (delBtn) {
+      const item = delBtn.closest('.sh-item');
+      const q = item ? item.dataset.query || '' : '';
+      if (!q) return;
+      const scrollTop = list.scrollTop;
+      searchHistory = searchHistory.filter(x => x !== q);
+      saveSearchHistory();
+      render();
+      list.scrollTop = scrollTop;
+      return;
+    }
     const item = e.target.closest('.sh-item');
     if (!item) return;
     const q = item.dataset.query || '';
@@ -2250,13 +2262,13 @@ function promptSubmitConfirm(pending) {
     groups.get(p.id).push(p.translation);
   }
   for (const [entryId, translations] of groups) {
-    const entry = findEntry(entryId);
-    if (!entry) continue;
+    const source = Object.prototype.hasOwnProperty.call(officialEnUsData, entryId) ? officialEnUsData[entryId] : '';
+    const official = Object.prototype.hasOwnProperty.call(officialZhCnData, entryId) ? officialZhCnData[entryId] : '';
     const li = document.createElement('li');
     li.className = 'change-item submit-preview-item px-box';
     li.innerHTML = `
-      <div class="change-source">${hyphenateHtml(escapeHtml(entry.source))}</div>
-      <div class="change-arrow">${hyphenateHtml(escapeHtml(entry.official))} → ${translations.map(t => `<strong>${hyphenateHtml(escapeHtml(t))}</strong>`).join(' / ')}</div>
+      <div class="change-source">${hyphenateHtml(escapeHtml(source))}</div>
+      <div class="change-arrow">${hyphenateHtml(escapeHtml(official))} → ${translations.map(t => `<strong>${hyphenateHtml(escapeHtml(t))}</strong>`).join(' / ')}</div>
     `;
     list.appendChild(li);
   }
@@ -2337,14 +2349,1470 @@ if (brandLogo) {
   });
 }
 
+// ---------- 通用代码编辑组件（可复用：行号 / JSON 高亮 / 当前行 / 滚动同步 / 工具栏） ----------
+const CODE_EDITOR_HIGHLIGHT_MAX_LEN = 120000;
+const CODE_EDITOR_HIGHLIGHT_MAX_LINES = 4000;
+const JSON_CODE_TOKEN_RE = /("(?:\\.|[^"\\])*")([ \t]*:)?|(-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|\b(true|false|null)\b|([{}\[\],:])/g;
+
+// 容错 JSON 词法分析：保留字符串原始内容（不展开 \uXXXX），同时收集非法片段位置
+function tokenizeJsonCode(text) {
+  const tokens = [];
+  const errors = [];
+  let i = 0;
+  const len = text.length;
+  while (i < len) {
+    const ch = text[i];
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') { i++; continue; }
+    if (ch === '"') {
+      const start = i;
+      i++;
+      let closed = false;
+      while (i < len) {
+        const c = text[i];
+        if (c === '\\') {
+          if (i + 1 >= len) { i++; break; }
+          i += 2;
+          continue;
+        }
+        if (c === '"') { i++; closed = true; break; }
+        if (c === '\n' || c === '\r') break;
+        i++;
+      }
+      tokens.push({ type: 'string', value: text.slice(start, i), start, end: i, closed });
+      if (!closed) errors.push({ index: start, end: i, message: '字符串未闭合' });
+      continue;
+    }
+    if (ch === '{' || ch === '}' || ch === '[' || ch === ']' || ch === ':' || ch === ',') {
+      tokens.push({ type: ch, value: ch, start: i, end: i + 1 });
+      i++;
+      continue;
+    }
+    if (ch === '-' || (ch >= '0' && ch <= '9')) {
+      const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i));
+      if (m) {
+        tokens.push({ type: 'number', value: m[0], start: i, end: i + m[0].length });
+        i += m[0].length;
+        continue;
+      }
+      errors.push({ index: i, end: i + 1, message: '无效的数字' });
+      tokens.push({ type: 'raw', value: ch, start: i, end: i + 1 });
+      i++;
+      continue;
+    }
+    const literal = /^(?:true|false|null)\b/.exec(text.slice(i));
+    if (literal) {
+      tokens.push({ type: 'literal', value: literal[0], start: i, end: i + literal[0].length });
+      i += literal[0].length;
+      continue;
+    }
+    errors.push({ index: i, end: i + 1, message: `无法识别的字符 "${ch}"` });
+    tokens.push({ type: 'raw', value: ch, start: i, end: i + 1 });
+    i++;
+  }
+  return { tokens, errors };
+}
+
+function validateJsonTokens(tokens) {
+  const errors = [];
+  let pos = 0;
+  const endIndex = tokens.length ? tokens[tokens.length - 1].end : 0;
+  const addError = (tok, message) => errors.push({
+    index: tok ? tok.start : endIndex,
+    end: tok ? tok.end : endIndex,
+    message
+  });
+  const missingClose = ch => errors.push({ index: endIndex, end: endIndex, message: `缺少结束的 ${ch}` });
+
+  function parseValue() {
+    const tok = tokens[pos];
+    if (!tok) { errors.push({ index: endIndex, end: endIndex, message: '缺少值' }); return; }
+    if (tok.type === '{') { parseObject(); return; }
+    if (tok.type === '[') { parseArray(); return; }
+    if (tok.type === 'string' || tok.type === 'number' || tok.type === 'literal') { pos++; return; }
+    if (tok.type === '}' || tok.type === ']' || tok.type === ',' || tok.type === ':') {
+      addError(tok, '缺少值');
+      return;
+    }
+    addError(tok, `意外的 ${tok.value}`);
+    pos++;
+  }
+
+  function parseObject() {
+    pos++; // {
+    const first = tokens[pos];
+    if (!first) { missingClose('}'); return; }
+    if (first.type === '}') { pos++; return; }
+    while (pos < tokens.length) {
+      const tok = tokens[pos];
+      if (tok.type === '}') { pos++; return; }
+      if (tok.type === ',') { addError(tok, '多余的逗号'); pos++; continue; }
+      if (tok.type !== 'string') { addError(tok, '对象的键必须是字符串'); pos++; continue; }
+      const keyTok = tok;
+      pos++;
+      const colon = tokens[pos];
+      if (colon && colon.type === ':') {
+        pos++;
+        parseValue();
+      } else {
+        addError(keyTok, '缺少冒号');
+      }
+      const next = tokens[pos];
+      if (!next) { missingClose('}'); return; }
+      if (next.type === ',') {
+        pos++;
+        const afterComma = tokens[pos];
+        if (!afterComma) { missingClose('}'); return; }
+        if (afterComma.type === '}') { addError(next, '多余的逗号'); pos++; return; }
+        continue;
+      }
+      if (next.type === '}') { pos++; return; }
+      addError(next, '缺少逗号');
+    }
+    missingClose('}');
+  }
+
+  function parseArray() {
+    pos++; // [
+    const first = tokens[pos];
+    if (!first) { missingClose(']'); return; }
+    if (first.type === ']') { pos++; return; }
+    while (pos < tokens.length) {
+      const tok = tokens[pos];
+      if (tok.type === ']') { pos++; return; }
+      if (tok.type === ',') { addError(tok, '多余的逗号'); pos++; continue; }
+      if (tok.type === '}' || tok.type === ':') { addError(tok, `意外的 ${tok.value}`); pos++; continue; }
+      parseValue();
+      const next = tokens[pos];
+      if (!next) { missingClose(']'); return; }
+      if (next.type === ',') {
+        pos++;
+        const afterComma = tokens[pos];
+        if (!afterComma) { missingClose(']'); return; }
+        if (afterComma.type === ']') { addError(next, '多余的逗号'); pos++; return; }
+        continue;
+      }
+      if (next.type === ']') { pos++; return; }
+      addError(next, '缺少逗号');
+    }
+    missingClose(']');
+  }
+
+  if (tokens.length) {
+    parseValue();
+    if (pos < tokens.length) addError(tokens[pos], `多余的内容 ${tokens[pos].value}`);
+  }
+  return errors;
+}
+
+// 基于词法 token 的容错整理：保留字符串原始转义，存在语法错误时也能整理已识别的部分
+function formatJsonTokens(tokens) {
+  if (!tokens.length) return '';
+  let out = '';
+  let indent = 0;
+  const indentUnit = '  ';
+  const trimEndSpaces = () => { out = out.replace(/[ \t]+$/, ''); };
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (tok.type === '{' || tok.type === '[') {
+      out += tok.value;
+      const empty = next && ((tok.type === '{' && next.type === '}') || (tok.type === '[' && next.type === ']'));
+      if (!empty) {
+        indent++;
+        out += '\n' + indentUnit.repeat(indent);
+      }
+    } else if (tok.type === '}' || tok.type === ']') {
+      const empty = prev && ((tok.type === '}' && prev.type === '{') || (tok.type === ']' && prev.type === '['));
+      trimEndSpaces();
+      if (!empty) {
+        indent = Math.max(0, indent - 1);
+        if (out && !out.endsWith('\n')) out += '\n';
+        out += indentUnit.repeat(indent);
+      }
+      out += tok.value;
+    } else if (tok.type === ',') {
+      trimEndSpaces();
+      out += ',\n' + indentUnit.repeat(indent);
+    } else if (tok.type === ':') {
+      trimEndSpaces();
+      out += ': ';
+    } else {
+      if (prev && (prev.type === 'string' || prev.type === 'number' || prev.type === 'literal'
+        || prev.type === '}' || prev.type === ']')
+        && out && !out.endsWith('\n') && !/[ \t]$/.test(out)) {
+        out += ' ';
+      }
+      out += tok.value;
+    }
+  }
+  return out.replace(/[ \t]+$/gm, '').trim();
+}
+
+function formatJsonCode(text) {
+  return formatJsonTokens(tokenizeJsonCode(text).tokens);
+}
+
+function analyzeJsonCode(text) {
+  const { tokens, errors: tokenErrors } = tokenizeJsonCode(text);
+  const errors = tokenErrors.concat(validateJsonTokens(tokens));
+  errors.sort((a, b) => a.index - b.index || (a.end - a.start) - (b.end - b.start));
+  return { tokens, errors };
+}
+
+function getLineColumnPosition(text, index) {
+  const clamped = Math.max(0, Math.min(index, text.length));
+  const before = text.slice(0, clamped);
+  const lastBreak = before.lastIndexOf('\n');
+  return { line: before.split('\n').length, column: clamped - lastBreak };
+}
+
+function extractJsonErrorIndex(message, text) {
+  const msg = String(message || '');
+  const posMatch = msg.match(/position\s+(\d+)/i);
+  if (posMatch) return Math.max(0, Math.min(Number(posMatch[1]), text.length));
+  const lcMatch = msg.match(/line\s+(\d+)\s+column\s+(\d+)/i);
+  if (lcMatch) {
+    const targetLine = Number(lcMatch[1]);
+    const targetCol = Number(lcMatch[2]);
+    const lines = text.split('\n');
+    let idx = 0;
+    for (let i = 0; i < targetLine - 1 && i < lines.length; i++) idx += lines[i].length + 1;
+    return Math.min(text.length, idx + Math.max(0, targetCol - 1));
+  }
+  return 0;
+}
+
+// Unicode 解码：只处理字符串 token 内的转义，不改变其余源码结构
+function decodeUnicodeInStringToken(tok) {
+  const raw = tok.value;
+  if (!raw.startsWith('"')) return raw;
+  const inner = tok.closed ? raw.slice(1, -1) : raw.slice(1);
+  let out = '';
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch !== '\\') { out += ch; continue; }
+    if (i + 1 >= inner.length) { out += ch; continue; }
+    const next = inner[i + 1];
+    if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(inner.slice(i + 2, i + 6))) {
+      const code = parseInt(inner.slice(i + 2, i + 6), 16);
+      if (code < 0x20) {
+        out += inner.slice(i, i + 6);
+      } else {
+        const decoded = String.fromCharCode(code);
+        if (decoded === '"') out += '\\"';
+        else if (decoded === '\\') out += '\\\\';
+        else out += decoded;
+      }
+      i += 5;
+      continue;
+    }
+    out += ch + next;
+    i++;
+  }
+  return '"' + out + (tok.closed ? '"' : '');
+}
+
+function decodeUnicodeInJsonCode(text) {
+  const { tokens } = tokenizeJsonCode(text);
+  let result = '';
+  let last = 0;
+  for (const tok of tokens) {
+    if (tok.type !== 'string') continue;
+    result += text.slice(last, tok.start) + decodeUnicodeInStringToken(tok);
+    last = tok.end;
+  }
+  result += text.slice(last);
+  return result;
+}
+
+function highlightCodeLine(line, language, errStart = -1, errEnd = -1) {
+  const segments = [];
+  if (language !== 'json') {
+    segments.push({ text: line, cls: '' });
+  } else {
+    let last = 0;
+    let match;
+    JSON_CODE_TOKEN_RE.lastIndex = 0;
+    while ((match = JSON_CODE_TOKEN_RE.exec(line))) {
+      if (match.index > last) segments.push({ text: line.slice(last, match.index), cls: '' });
+      if (match[1] !== undefined) {
+        if (match[2] !== undefined) {
+          segments.push({ text: match[1], cls: 'tok-key' });
+          const colonIndex = match[2].indexOf(':');
+          if (colonIndex > 0) segments.push({ text: match[2].slice(0, colonIndex), cls: '' });
+          segments.push({ text: ':', cls: 'tok-punct' });
+        } else {
+          segments.push({ text: match[1], cls: 'tok-string' });
+        }
+      } else if (match[3] !== undefined) {
+        segments.push({ text: match[3], cls: 'tok-number' });
+      } else if (match[4] !== undefined) {
+        segments.push({ text: match[4], cls: 'tok-literal' });
+      } else if (match[5] !== undefined) {
+        segments.push({ text: match[5], cls: 'tok-punct' });
+      }
+      last = JSON_CODE_TOKEN_RE.lastIndex;
+    }
+    if (last < line.length) segments.push({ text: line.slice(last), cls: '' });
+  }
+  let html = '';
+  let col = 0;
+  for (const seg of segments) {
+    const segStart = col;
+    const segEnd = col + seg.text.length;
+    col = segEnd;
+    const hasError = errStart >= 0 && errEnd > segStart && errStart < segEnd;
+    if (!hasError) {
+      html += seg.cls ? `<span class="${seg.cls}">${escapeHtml(seg.text)}</span>` : escapeHtml(seg.text);
+      continue;
+    }
+    const relStart = Math.max(0, Math.min(seg.text.length, errStart - segStart));
+    const relEnd = Math.max(relStart, Math.min(seg.text.length, errEnd - segStart));
+    const parts = [
+      { text: seg.text.slice(0, relStart), cls: seg.cls },
+      { text: seg.text.slice(relStart, relEnd), cls: seg.cls ? `${seg.cls} tok-error` : 'tok-error' },
+      { text: seg.text.slice(relEnd), cls: seg.cls }
+    ];
+    for (const part of parts) {
+      if (!part.text) continue;
+      html += part.cls ? `<span class="${part.cls}">${escapeHtml(part.text)}</span>` : escapeHtml(part.text);
+    }
+  }
+  return html;
+}
+
+function syncCodeEditorScroll(textarea) {
+  const editor = textarea.closest('.code-editor');
+  if (!editor) return;
+  const scrollTop = textarea.scrollTop;
+  const scrollLeft = textarea.scrollLeft;
+  const codeEl = editor.querySelector('.code-editor-highlight code');
+  const gutterInner = editor.querySelector('.code-editor-gutter-inner');
+  // 用 transform 同步高亮层与行号，避免 overflow:hidden 下 scrollTop 同步失效/滞后
+  if (codeEl) codeEl.style.transform = `translate(${-scrollLeft}px, ${-scrollTop}px)`;
+  if (gutterInner) gutterInner.style.transform = `translateY(${-scrollTop}px)`;
+  editor.style.setProperty('--code-scroll-top', `${scrollTop}px`);
+}
+
+function updateCodeEditorActiveLine(textarea) {
+  const editor = textarea.closest('.code-editor');
+  if (!editor) return;
+  const lineIndex = textarea.value.slice(0, textarea.selectionStart).split('\n').length - 1;
+  editor.style.setProperty('--active-line', String(lineIndex));
+}
+
+function setCodeEditorError(textarea, error) {
+  textarea._codeError = error && typeof error.index === 'number' ? error : null;
+  refreshCodeEditor(textarea);
+}
+
+function refreshCodeEditor(textarea) {
+  const editor = textarea.closest('.code-editor');
+  if (!editor) return;
+  const value = textarea.value;
+  const lines = value ? value.split('\n') : [''];
+  const lineCount = lines.length;
+  const language = editor.dataset.language || 'json';
+  const codeEl = editor.querySelector('.code-editor-highlight code');
+  const gutterEl = editor.querySelector('.code-editor-gutter-inner');
+  const error = textarea._codeError || null;
+  let errorLine = -1;
+  let errorStartCol = -1;
+  let errorEndCol = -1;
+  if (error) {
+    const start = Math.max(0, Math.min(error.index, value.length));
+    const rawEnd = typeof error.end === 'number' ? error.end : start + 1;
+    const end = Math.max(start + 1, Math.min(rawEnd, value.length));
+    const pos = getLineColumnPosition(value, start);
+    errorLine = pos.line - 1;
+    errorStartCol = pos.column - 1;
+    const lineStartIndex = value.slice(0, start).lastIndexOf('\n') + 1;
+    const nextBreak = value.indexOf('\n', lineStartIndex);
+    const lineEndIndex = nextBreak === -1 ? value.length : nextBreak;
+    errorEndCol = Math.max(errorStartCol + 1, Math.min(end, lineEndIndex) - lineStartIndex);
+  }
+  editor.classList.toggle('has-error', !!error);
+  editor.style.setProperty('--error-line', String(errorLine >= 0 ? errorLine : 0));
+  const tooLarge = value.length > CODE_EDITOR_HIGHLIGHT_MAX_LEN || lineCount > CODE_EDITOR_HIGHLIGHT_MAX_LINES;
+  if (codeEl) {
+    if (!value) {
+      codeEl.textContent = '';
+    } else if (tooLarge) {
+      codeEl.textContent = value; // 超长内容退化为纯文本，避免输入卡顿
+    } else {
+      codeEl.innerHTML = lines.map((line, idx) => {
+        if (idx !== errorLine) return highlightCodeLine(line, language);
+        if (errorStartCol >= line.length) {
+          return highlightCodeLine(line, language) + '<span class="tok-error tok-error-eof">&nbsp;</span>';
+        }
+        return highlightCodeLine(line, language, errorStartCol, errorEndCol);
+      }).join('\n');
+    }
+  }
+  if (gutterEl) {
+    let numbers = '';
+    for (let i = 1; i <= lineCount; i++) numbers += (i === 1 ? '' : '\n') + i;
+    gutterEl.textContent = numbers;
+    editor.style.setProperty('--code-gutter-digits', String(Math.max(2, String(lineCount).length)));
+  }
+  syncCodeEditorScroll(textarea);
+  updateCodeEditorActiveLine(textarea);
+  if (textarea._codeScrollbarsUpdate) textarea._codeScrollbarsUpdate();
+}
+
+function createCodeEditorHorizontalScrollbar(editor, textarea) {
+  const main = editor.querySelector('.code-editor-main');
+  if (!main) return () => {};
+  const track = document.createElement('div');
+  track.className = 'code-editor-hscroll';
+  track.setAttribute('aria-hidden', 'true');
+  const thumb = document.createElement('div');
+  thumb.className = 'code-editor-hscroll-thumb';
+  track.appendChild(thumb);
+  main.appendChild(track);
+
+  let drag = null;
+  let rafId = 0;
+  const update = () => {
+    const view = textarea.clientWidth;
+    const total = textarea.scrollWidth;
+    const trackW = Math.max(0, view - 16);
+    const scrollable = total > view + 1 && trackW > 40;
+    track.classList.toggle('active', scrollable);
+    if (!scrollable) return;
+    const thumbW = Math.max(36, Math.round(trackW * view / total));
+    const maxTravel = Math.max(1, trackW - thumbW);
+    const maxScroll = Math.max(1, total - view);
+    const left = 8 + (textarea.scrollLeft / maxScroll) * maxTravel;
+    thumb.style.width = `${thumbW}px`;
+    thumb.style.transform = `translateX(${left}px)`;
+  };
+  const schedule = () => {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      update();
+    });
+  };
+  textarea.addEventListener('scroll', schedule, { passive: true });
+  const ro = new ResizeObserver(schedule);
+  ro.observe(textarea);
+  ro.observe(main);
+  thumb.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const view = textarea.clientWidth;
+    const total = textarea.scrollWidth;
+    const trackW = Math.max(0, view - 16);
+    const thumbW = thumb.offsetWidth || 36;
+    drag = {
+      startX: e.clientX,
+      startScroll: textarea.scrollLeft,
+      maxTravel: Math.max(1, trackW - thumbW),
+      maxScroll: Math.max(0, total - view)
+    };
+    thumb.setPointerCapture(e.pointerId);
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.startX;
+    textarea.scrollLeft = drag.startScroll + (dx / drag.maxTravel) * drag.maxScroll;
+  });
+  const endDrag = () => { drag = null; };
+  thumb.addEventListener('pointerup', endDrag);
+  thumb.addEventListener('pointercancel', endDrag);
+  return update;
+}
+
+function initCodeEditor(editor) {
+  if (editor.dataset.codeReady === '1') return;
+  const textarea = editor.querySelector('textarea');
+  if (!textarea) return;
+  editor.dataset.codeReady = '1';
+  // 隐藏原生滚动条，改用覆盖式自制滚动条：风格与列表滚动条一致且不占据内容宽度
+  const verticalScrollbar = createOverlayScrollbar(
+    () => textarea,
+    [textarea],
+    [editor.querySelector('.code-editor-highlight code'), editor.querySelector('.code-editor-gutter-inner')].filter(Boolean),
+    120
+  );
+  const updateHorizontalScrollbar = createCodeEditorHorizontalScrollbar(editor, textarea);
+  textarea._codeScrollbarsUpdate = () => {
+    verticalScrollbar?.schedule();
+    updateHorizontalScrollbar();
+  };
+  let rafId = 0;
+  const scheduleRefresh = () => {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      refreshCodeEditor(textarea);
+    });
+  };
+  // 逐帧同步滚动层：原生滚动过程中 scroll 事件与绘制不在同一帧，单靠事件会导致高亮/行号短暂错位
+  let syncRafId = 0;
+  let syncUntil = 0;
+  let lastScrollTop = -1;
+  let lastScrollLeft = -1;
+  const syncLoop = () => {
+    syncRafId = 0;
+    const top = textarea.scrollTop;
+    const left = textarea.scrollLeft;
+    if (top !== lastScrollTop || left !== lastScrollLeft) {
+      lastScrollTop = top;
+      lastScrollLeft = left;
+      syncCodeEditorScroll(textarea);
+    }
+    if (document.activeElement === textarea || performance.now() < syncUntil) {
+      syncRafId = requestAnimationFrame(syncLoop);
+    }
+  };
+  const ensureSyncLoop = (duration = 0) => {
+    if (duration) syncUntil = Math.max(syncUntil, performance.now() + duration);
+    if (!syncRafId) syncRafId = requestAnimationFrame(syncLoop);
+  };
+  textarea.addEventListener('input', scheduleRefresh);
+  textarea.addEventListener('scroll', () => {
+    lastScrollTop = textarea.scrollTop;
+    lastScrollLeft = textarea.scrollLeft;
+    syncCodeEditorScroll(textarea);
+    ensureSyncLoop(250);
+  }, { passive: true });
+  textarea.addEventListener('focus', () => ensureSyncLoop());
+  textarea.addEventListener('blur', () => { syncUntil = 0; });
+  ['keyup', 'mouseup', 'click', 'focus', 'select'].forEach(ev => {
+    textarea.addEventListener(ev, () => updateCodeEditorActiveLine(textarea));
+  });
+  refreshCodeEditor(textarea);
+}
+
+function initCodeEditors(root = document) {
+  if (root.matches?.('[data-code-editor]')) initCodeEditor(root);
+  root.querySelectorAll?.('[data-code-editor]').forEach(initCodeEditor);
+}
+initCodeEditors();
+if (document.body) {
+  new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      if (mutation.target instanceof Element
+        && mutation.target.closest('.code-editor-highlight, .code-editor-gutter-inner')) continue;
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches('[data-code-editor]') || node.querySelector('[data-code-editor]')) {
+          initCodeEditors(node);
+        }
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+}
+
+// 代码编辑区键盘交互：Tab 缩进、回车自动缩进、Ctrl/Cmd+Enter 提交
+document.addEventListener('keydown', (e) => {
+  const textarea = e.target.closest?.('.code-editor textarea');
+  if (!textarea || e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Tab' && !e.shiftKey) {
+    e.preventDefault();
+    textarea.setRangeText('  ', textarea.selectionStart, textarea.selectionEnd, 'end');
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    textarea.dispatchEvent(new CustomEvent('code-editor-submit', { bubbles: true }));
+  } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const before = textarea.value.slice(0, start);
+    const currentLine = before.slice(before.lastIndexOf('\n') + 1);
+    const indent = (currentLine.match(/^[ \t]*/) || [''])[0];
+    const trimmed = currentLine.replace(/[ \t]+$/, '');
+    const nextIndent = /[{[]$/.test(trimmed) ? indent + '  ' : indent;
+    e.preventDefault();
+    textarea.setRangeText('\n' + nextIndent, start, end, 'end');
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
+
+async function copyCodeEditorText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch { /* 回退到 execCommand */ }
+  }
+  const temp = document.createElement('textarea');
+  temp.value = text;
+  temp.setAttribute('readonly', '');
+  temp.style.position = 'fixed';
+  temp.style.opacity = '0';
+  document.body.appendChild(temp);
+  temp.select();
+  const ok = document.execCommand('copy');
+  temp.remove();
+  if (!ok) throw new Error('复制失败');
+}
+
+// 工具栏通用动作：清空 / 复制 / 派发整理格式事件
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('.code-editor-btn[data-code-action]');
+  if (!btn) return;
+  const editor = btn.closest('.code-editor');
+  const textarea = editor?.querySelector('textarea');
+  if (!textarea) return;
+  const action = btn.dataset.codeAction;
+  if (action === 'clear') {
+    if (textarea.value) {
+      textarea.value = '';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    textarea.focus();
+  } else if (action === 'copy') {
+    if (!textarea.value) { showToast('没有可复制的内容', 'info'); return; }
+    copyCodeEditorText(textarea.value)
+      .then(() => showToast('已复制到剪贴板', 'success'))
+      .catch(() => showToast('复制失败', 'error'));
+  } else if (action === 'unicode') {
+    const decoded = decodeUnicodeInJsonCode(textarea.value);
+    if (decoded === textarea.value) { showToast('没有可解码的 Unicode 转义', 'info'); return; }
+    textarea.value = decoded;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  } else if (action === 'format') {
+    textarea.dispatchEvent(new CustomEvent('code-editor-format', { bubbles: true }));
+  }
+});
+
+// 文件弹窗：选择文件用途、上传/粘贴 JSON、组合生成卡片
+const fileBtn = document.getElementById('file-btn');
+const fileModal = document.getElementById('file-modal');
+const fileList = document.getElementById('file-list');
+if (fileBtn && fileModal && fileList) {
+  const fileTitle = document.getElementById('file-modal-title');
+  const originalOnlyCheck = document.getElementById('file-original-only');
+  const mainView = document.getElementById('file-main-view');
+  const uploadView = document.getElementById('file-upload-view');
+  const pasteView = document.getElementById('file-paste-view');
+  const uploadBtn = document.getElementById('file-upload-btn');
+  const pasteBtn = document.getElementById('file-paste-btn');
+  const applyBtn = document.getElementById('file-apply-btn');
+  const uploadInput = document.getElementById('file-upload-input');
+  const uploadName = document.getElementById('file-upload-name');
+  const uploadCandidates = document.getElementById('file-upload-candidates');
+  const uploadCandidatesTitle = document.getElementById('file-upload-candidates-title');
+  const uploadCandidateList = document.getElementById('file-upload-candidate-list');
+  const uploadCandidateScrollbar = uploadCandidateList
+    ? createOverlayScrollbar(() => uploadCandidateList, [uploadCandidateList], [uploadCandidateList], 115)
+    : null;
+  // 文件列表内容超出时显示全站统一的覆盖式滚动条
+  const fileListScrollbar = createOverlayScrollbar(() => fileList, [fileList], [fileList], 115);
+  const uploadErrorEl = document.getElementById('file-upload-error');
+  const uploadCancelBtn = document.getElementById('file-upload-cancel');
+  const uploadRepickBtn = document.getElementById('file-upload-repick');
+  const uploadConfirmBtn = document.getElementById('file-upload-confirm');
+  const pasteName = document.getElementById('file-paste-name');
+  const pasteCode = document.getElementById('file-paste-code');
+  const pasteStatus = document.getElementById('file-paste-status');
+  const pasteCancelBtn = document.getElementById('file-paste-cancel');
+  const pasteConfirmBtn = document.getElementById('file-paste-confirm');
+
+  // 文件列表顺序即组合顺序：内置原文、内置译文在前，用户添加的文件依次追加
+  const fileRecords = [
+    { id: 'english', name: '英文原文' },
+    { id: 'standard', name: '官方译名' }
+  ];
+  // 各文件当前实际用途，开关状态统一由这里读取渲染
+  const fileModes = { english: 'source', standard: 'translation' };
+  const FILE_MODE_ORDER = ['source', 'translation', 'disabled'];
+  const FILE_MODE_LABELS = { source: '原文', translation: '译文', disabled: '禁用' };
+  let uploadSeq = 0;
+  let uploadState = null; // { filename, size, candidates, selected, data }
+  let uploadToken = 0;    // 防止异步解析结果覆盖后选文件
+  let pasteValidateTimer = 0;
+  let editingFileId = null;
+  let editingCandidateIdx = null;
+
+  function renderFileModes() {
+    fileList.querySelectorAll('.file-item').forEach(item => {
+      const mode = fileModes[item.dataset.file] || 'source';
+      const sw = item.querySelector('.file-mode-switch');
+      if (sw) {
+        sw.dataset.mode = mode;
+        sw.setAttribute('aria-label', `切换用途，当前：${FILE_MODE_LABELS[mode]}`);
+        const knob = sw.querySelector('.file-mode-knob');
+        if (knob) knob.textContent = FILE_MODE_LABELS[mode];
+      }
+      item.classList.toggle('is-disabled', mode === 'disabled');
+    });
+  }
+
+  function renderFileList() {
+    const scrollTop = fileList.scrollTop;
+    const icons = {
+      delete: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+      edit: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4zM14 6l3 3"/></svg>',
+      up: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+      down: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M6 13l6 6 6-6"/></svg>'
+    };
+    fileList.innerHTML = fileRecords.map((record, idx) => {
+      const mode = fileModes[record.id];
+      const name = escapeHtml(record.name);
+      const isBuiltin = record.id === 'english' || record.id === 'standard';
+      return `<li class="file-item px-box${mode === 'disabled' ? ' is-disabled' : ''}" data-file="${escapeHtml(record.id)}">`
+        + '<div class="file-main">'
+        + `<div class="file-modes" role="group" aria-label="${name}用途">`
+        + `<button type="button" class="file-mode-switch" data-mode="${mode}" data-no-tip aria-label="切换用途，当前：${FILE_MODE_LABELS[mode] || mode}">`
+        + '<span class="file-mode-track" aria-hidden="true">'
+        + '<span class="file-mode-label">原文</span>'
+        + '<span class="file-mode-label">译文</span>'
+        + '<span class="file-mode-label">禁用</span>'
+        + '</span>'
+        + `<span class="file-mode-knob" aria-hidden="true">${FILE_MODE_LABELS[mode] || mode}</span>`
+        + '</button>'
+        + '</div>'
+        + `<span class="file-name" data-tip="${name}">${name}</span>`
+        + '</div>'
+        + '<div class="file-actions">'
+        + (isBuiltin ? '' : `<button type="button" class="file-action-btn" data-action="delete" data-tip="删除" aria-label="删除">${icons.delete}</button>`)
+        + (isBuiltin ? '' : `<button type="button" class="file-action-btn" data-action="edit" data-tip="编辑" aria-label="编辑">${icons.edit}</button>`)
+        + `<button type="button" class="file-action-btn" data-action="up" data-tip="上移" aria-label="上移"${idx === 0 ? ' disabled' : ''}>${icons.up}</button>`
+        + `<button type="button" class="file-action-btn" data-action="down" data-tip="下移" aria-label="下移"${idx === fileRecords.length - 1 ? ' disabled' : ''}>${icons.down}</button>`
+        + '</div></li>';
+    }).join('');
+    fileList.scrollTop = scrollTop;
+    renderFileModes();
+  }
+
+  function uniqueFileName(baseName, excludeId = null) {
+    const used = new Set(fileRecords.filter(r => r.id !== excludeId).map(r => r.name));
+    if (!used.has(baseName)) return baseName;
+    let index = 2;
+    let candidate = `${baseName} (${index})`;
+    while (used.has(candidate)) {
+      index++;
+      candidate = `${baseName} (${index})`;
+    }
+    return candidate;
+  }
+
+  function shakeFileList() {
+    fileList.classList.remove('denied');
+    void fileList.offsetWidth; // 重启抖动动画
+    fileList.classList.add('denied');
+  }
+
+  function moveFileRecord(id, delta) {
+    const idx = fileRecords.findIndex(r => r.id === id);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= fileRecords.length) return;
+    // FLIP：记录移动前各行的位置，重排后让行从原位置平滑滑到新位置
+    const prevRects = new Map();
+    fileList.querySelectorAll('.file-item').forEach(item => {
+      prevRects.set(item.dataset.file, item.getBoundingClientRect());
+    });
+    [fileRecords[idx], fileRecords[target]] = [fileRecords[target], fileRecords[idx]];
+    renderFileList();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    fileList.querySelectorAll('.file-item').forEach(item => {
+      const prev = prevRects.get(item.dataset.file);
+      if (!prev || typeof item.animate !== 'function') return;
+      const dy = prev.top - item.getBoundingClientRect().top;
+      if (Math.abs(dy) < 1) return;
+      item.animate(
+        [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
+        { duration: 180, easing: 'cubic-bezier(0.22, 0.9, 0.28, 1)' }
+      );
+    });
+  }
+
+  function deleteFileRecord(id) {
+    if (id === 'english' || id === 'standard') return;
+    const idx = fileRecords.findIndex(r => r.id === id);
+    if (idx < 0) return;
+    const mode = fileModes[id];
+    const activeOthers = Object.entries(fileModes).some(([key, value]) => key !== id && value !== 'disabled');
+    if (mode !== 'disabled' && !activeOthers) {
+      shakeFileList();
+      return;
+    }
+    fileRecords.splice(idx, 1);
+    delete fileModes[id];
+    renderFileList();
+  }
+
+  function showFileView(view) {
+    mainView.hidden = view !== 'main';
+    uploadView.hidden = view !== 'upload';
+    pasteView.hidden = view !== 'paste';
+    fileTitle.textContent = view === 'upload' ? '上传文件' : view === 'paste' ? '粘贴 JSON' : '译名文件';
+    requestAnimationFrame(() => {
+      pasteCode?._codeScrollbarsUpdate?.();
+      uploadCandidateScrollbar?.schedule();
+      fileListScrollbar?.schedule();
+    });
+  }
+
+  function closeFileModal() {
+    fileModal.hidden = true;
+    uploadToken++;
+    uploadState = null;
+    editingFileId = null;
+    editingCandidateIdx = null;
+    clearTimeout(pasteValidateTimer);
+    showFileView('main');
+  }
+
+  fileBtn.addEventListener('click', () => {
+    editingFileId = null;
+    editingCandidateIdx = null;
+    renderFileList();
+    showFileView('main');
+    fileModal.hidden = false;
+  });
+  fileModal.addEventListener('click', (e) => { if (e.target === fileModal) applyFileSelection(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !fileModal.hidden) applyFileSelection();
+  });
+  fileList.addEventListener('click', (e) => {
+    const actionBtn = e.target.closest('.file-action-btn');
+    if (actionBtn) {
+      const item = actionBtn.closest('.file-item');
+      const id = item.dataset.file;
+      const action = actionBtn.dataset.action;
+      if (action === 'delete') deleteFileRecord(id);
+      else if (action === 'edit') {
+        const record = fileRecords.find(r => r.id === id);
+        if (record) openEditFile(record);
+      } else if (action === 'up') moveFileRecord(id, -1);
+      else if (action === 'down') moveFileRecord(id, 1);
+      return;
+    }
+    const sw = e.target.closest('.file-mode-switch');
+    if (!sw) return;
+    const item = sw.closest('.file-item');
+    const file = item.dataset.file;
+    const current = fileModes[file] || 'source';
+    let next = current;
+    if (!e.detail) {
+      // 键盘触发的 click 没有坐标，按顺序循环切换
+      next = FILE_MODE_ORDER[(FILE_MODE_ORDER.indexOf(current) + 1) % FILE_MODE_ORDER.length];
+    } else {
+      // 点击滑轨上对应文字的位置，滑块直接定位到该选项
+      const track = sw.querySelector('.file-mode-track') || sw;
+      const rect = track.getBoundingClientRect();
+      const idx = Math.floor(((e.clientX - rect.left) / rect.width) * 3);
+      next = FILE_MODE_ORDER[Math.min(2, Math.max(0, idx))];
+    }
+    if (next === current) return;
+    if (next === 'disabled') {
+      // 所有文件中至少保留一个非禁用状态
+      const activeFiles = Object.entries(fileModes)
+        .filter(([key, value]) => key !== file && value !== 'disabled');
+      if (activeFiles.length === 0 && fileModes[file] !== 'disabled') {
+        shakeFileList();
+        return;
+      }
+    }
+    fileModes[file] = next;
+    renderFileModes();
+  });
+
+  // ---------- 解析工具 ----------
+  function isTranslationObject(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const keys = Object.keys(value);
+    if (!keys.length) return false;
+    return keys.every(k => typeof value[k] === 'string');
+  }
+
+  function decodeUnicodeText(str) {
+    return str.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  }
+
+  function applyUnicodeOption(data, decode) {
+    if (!decode) return data;
+    const out = {};
+    for (const [k, v] of Object.entries(data)) {
+      out[k] = typeof v === 'string' ? decodeUnicodeText(v) : v;
+    }
+    return out;
+  }
+
+  // 关闭 Unicode 解码时，把 JSON 源码里的 \uXXXX 转义保留为字面量文本
+  function preserveUnicodeEscapes(text) {
+    let out = '';
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch !== '\\') { out += ch; continue; }
+      let j = i;
+      while (j < text.length && text[j] === '\\') j++;
+      const count = j - i;
+      const hex = text.slice(j + 1, j + 5);
+      if (count % 2 === 1 && text[j] === 'u' && /^[0-9a-fA-F]{4}$/.test(hex)) {
+        out += '\\'.repeat(count + 1) + 'u' + hex;
+        i = j + 4;
+      } else {
+        out += '\\'.repeat(count);
+        i = j - 1;
+      }
+    }
+    return out;
+  }
+
+  function parseJsonTextWithOption(text, decode) {
+    const parsed = JSON.parse(decode ? text : preserveUnicodeEscapes(text));
+    if (!isTranslationObject(parsed)) {
+      throw new Error('该 JSON 不符合译名文件标准（需为键值均为字符串的对象）');
+    }
+    return decode ? applyUnicodeOption(parsed, true) : parsed;
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes)) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function setUploadError(msg) {
+    uploadErrorEl.textContent = msg || '';
+    uploadErrorEl.hidden = !msg;
+  }
+
+  function renderUploadCandidates() {
+    const hasCandidates = !!(uploadState && uploadState.candidates.length);
+    uploadCandidates.hidden = !hasCandidates;
+    uploadCandidateList.innerHTML = '';
+    if (!hasCandidates) {
+      uploadCandidateScrollbar?.schedule();
+      return;
+    }
+    uploadCandidatesTitle.textContent = `压缩包内找到 ${uploadState.candidates.length} 个有效 JSON，请选择要解析的文件`;
+    const pencilIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4zM14 6l3 3"/></svg>';
+    uploadState.candidates.forEach((cand, idx) => {
+      const selected = uploadState.selected === idx;
+      const card = document.createElement('div');
+      card.className = 'file-candidate-card px-box' + (selected ? ' is-selected' : '');
+      card.dataset.index = String(idx);
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+      card.setAttribute('aria-pressed', String(selected));
+      card.innerHTML = `<div class="file-candidate-info">`
+        + `<span class="file-candidate-path" data-tip="${escapeHtml(cand.path)}">${escapeHtml(cand.path)}</span>`
+        + `<span class="file-candidate-meta">${Object.keys(cand.data).length} 条</span>`
+        + '</div>'
+        + `<button type="button" class="file-candidate-edit file-action-btn" data-candidate-edit="${idx}" data-tip="编辑" aria-label="编辑">${pencilIcon}</button>`;
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-candidate-edit]')) return;
+        selectUploadCandidate(idx);
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectUploadCandidate(idx);
+        }
+      });
+      card.querySelector('[data-candidate-edit]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openEditCandidate(idx);
+      });
+      uploadCandidateList.appendChild(card);
+    });
+    uploadCandidateScrollbar?.schedule();
+  }
+
+  function openEditCandidate(idx) {
+    if (!uploadState || !uploadState.candidates[idx]) return;
+    editingFileId = null;
+    editingCandidateIdx = idx;
+    clearTimeout(pasteValidateTimer);
+    pasteName.value = uploadName.value.trim() || uploadState.filename.replace(/\.(json|zip)$/i, '');
+    const cand = uploadState.candidates[idx];
+    let text;
+    try {
+      text = formatJsonCode(cand.raw);
+    } catch (err) {
+      text = JSON.stringify(cand.data, null, 2);
+    }
+    pasteCode.value = text;
+    pasteCode.setSelectionRange(0, 0);
+    pasteCode.scrollTop = 0;
+    pasteCode.scrollLeft = 0;
+    setPasteStatus('');
+    setCodeEditorError(pasteCode, null);
+    showFileView('paste');
+    fileTitle.textContent = '编辑待选文件';
+    pasteName.focus();
+  }
+
+  function selectUploadCandidate(idx) {
+    if (!uploadState) return;
+    uploadState.selected = idx;
+    uploadState.data = uploadState.candidates[idx].data;
+    uploadState.raw = uploadState.candidates[idx].raw;
+    setUploadError('');
+    renderUploadCandidates();
+  }
+
+  async function parseUploadedFile(file) {
+    const lower = (file.name || '').toLowerCase();
+    if (lower.endsWith('.json')) {
+      let text;
+      try {
+        text = await file.text();
+      } catch (err) {
+        throw new Error('读取文件失败：' + err.message);
+      }
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (err) {
+        throw new Error('JSON 解析失败：' + err.message);
+      }
+      if (!isTranslationObject(data)) {
+        throw new Error('该 JSON 不符合译名文件标准（需为键值均为字符串的对象）');
+      }
+      return { raw: text, data };
+    }
+    if (lower.endsWith('.zip')) {
+      if (typeof JSZip === 'undefined') throw new Error('JSZip 未加载，无法解析 zip 文件');
+      let zip;
+      try {
+        zip = await JSZip.loadAsync(await file.arrayBuffer());
+      } catch (err) {
+        throw new Error('压缩包解析失败：' + err.message);
+      }
+      const candidates = [];
+      for (const [path, entry] of Object.entries(zip.files)) {
+        if (entry.dir || !path.toLowerCase().endsWith('.json')) continue;
+        let text;
+        try { text = await entry.async('string'); } catch { continue; }
+        let data;
+        try { data = JSON.parse(text); } catch { continue; }
+        if (isTranslationObject(data)) candidates.push({ path, raw: text, data });
+      }
+      return { candidates };
+    }
+    throw new Error('仅支持上传 .json 或 .zip 文件');
+  }
+
+  // ---------- 上传文件 ----------
+  uploadInput.addEventListener('change', async () => {
+    const file = uploadInput.files && uploadInput.files[0];
+    uploadInput.value = '';
+    if (!file) return;
+    const token = ++uploadToken;
+    uploadState = {
+      filename: file.name,
+      size: file.size,
+      candidates: [],
+      selected: null,
+      data: null,
+      raw: null
+    };
+    uploadName.value = file.name.replace(/\.(json|zip)$/i, '');
+    uploadCandidates.hidden = false;
+    uploadCandidatesTitle.textContent = '正在解析文件…';
+    uploadCandidateList.innerHTML = '';
+    setUploadError('');
+    showFileView('upload');
+    try {
+      const result = await parseUploadedFile(file);
+      if (token !== uploadToken) return;
+      const candidates = result.candidates || [{ path: file.name, raw: result.raw, data: result.data }];
+      uploadState.candidates = candidates;
+      if (candidates.length) {
+        selectUploadCandidate(0); // 可用 JSON 默认选中第一项
+      } else {
+        const msg = '压缩包内未找到符合译名文件标准的 JSON';
+        setUploadError(msg);
+        renderUploadCandidates();
+        showToast(msg, 'error');
+      }
+    } catch (err) {
+      if (token !== uploadToken) return;
+      uploadState.data = null;
+      uploadState.candidates = [];
+      renderUploadCandidates();
+      setUploadError(err.message);
+      showToast(err.message, 'error');
+    }
+  });
+
+  uploadBtn.addEventListener('click', () => uploadInput.click());
+  uploadRepickBtn.addEventListener('click', () => uploadInput.click());
+  uploadCancelBtn.addEventListener('click', () => {
+    uploadToken++;
+    uploadState = null;
+    setUploadError('');
+    showFileView('main');
+  });
+  uploadConfirmBtn.addEventListener('click', () => {
+    if (!uploadState) { setUploadError('请先选择文件'); return; }
+    const name = uploadName.value.trim();
+    if (!name) { setUploadError('请输入文件名称'); uploadName.focus(); return; }
+    if (!uploadState.data || uploadState.raw == null) {
+      setUploadError(uploadState.candidates.length > 1 ? '请选择要解析的 JSON 文件' : '文件尚未成功解析，请重新上传');
+      return;
+    }
+    let data;
+    try {
+      data = parseJsonTextWithOption(uploadState.raw, true);
+    } catch (err) {
+      setUploadError(err.message);
+      return;
+    }
+    const added = addFileRecord(name, data);
+    uploadToken++;
+    uploadState = null;
+    setUploadError('');
+    showFileView('main');
+    showToast(`已添加文件：${added.name}`, 'success');
+  });
+
+  // ---------- 粘贴 JSON ----------
+  function setPasteStatus(text, isOk) {
+    pasteStatus.textContent = text || '';
+    pasteStatus.hidden = !text;
+    pasteStatus.classList.toggle('is-ok', !!isOk);
+  }
+
+  function analyzePasteContent() {
+    const text = pasteCode.value;
+    if (!text.trim()) return { empty: true, errors: [], data: null };
+    const analysis = analyzeJsonCode(text);
+    let errors = analysis.errors;
+    let data = null;
+    if (!errors.length) {
+      try {
+        data = JSON.parse(text);
+      } catch (err) {
+        const index = extractJsonErrorIndex(err.message, text);
+        errors = [{
+          index,
+          end: Math.min(text.length, index + 1),
+          message: 'JSON 格式错误：' + err.message
+        }];
+      }
+      if (!errors.length && !isTranslationObject(data)) {
+        const firstTok = analysis.tokens[0];
+        const index = firstTok ? firstTok.start : 0;
+        const end = firstTok ? firstTok.end : Math.min(text.length, 1);
+        errors = [{ index, end, message: 'JSON 需为键值均为字符串的对象' }];
+        data = null;
+      }
+    }
+    return { empty: false, errors, data };
+  }
+
+  function applyPasteResult(result) {
+    if (result.empty) {
+      setPasteStatus('');
+      setCodeEditorError(pasteCode, null);
+      return;
+    }
+    const firstError = result.errors[0];
+    if (firstError) {
+      const pos = getLineColumnPosition(pasteCode.value, firstError.index);
+      setPasteStatus(`第 ${pos.line} 行 ${pos.column} 列：${firstError.message}`, false);
+      setCodeEditorError(pasteCode, firstError);
+      return;
+    }
+    setPasteStatus(`格式正确：共 ${Object.keys(result.data || {}).length} 条译名`, true);
+    setCodeEditorError(pasteCode, null);
+  }
+
+  function refreshPasteValidation() {
+    applyPasteResult(analyzePasteContent());
+  }
+
+  function formatPasteJson() {
+    if (!pasteCode.value.trim()) {
+      setPasteStatus('请输入 JSON 内容', false);
+      setCodeEditorError(pasteCode, null);
+      pasteCode.focus();
+      return;
+    }
+    // 容错整理：保留原始字符串转义（不自动解码 Unicode），存在语法错误时也尽量整理
+    pasteCode.value = formatJsonCode(pasteCode.value);
+    pasteCode.setSelectionRange(0, 0);
+    pasteCode.scrollTop = 0;
+    pasteCode.scrollLeft = 0;
+    refreshPasteValidation();
+    pasteCode.focus();
+  }
+
+  pasteBtn.addEventListener('click', () => {
+    editingFileId = null;
+    editingCandidateIdx = null;
+    clearTimeout(pasteValidateTimer);
+    pasteName.value = '';
+    pasteCode.value = '';
+    setPasteStatus('');
+    setCodeEditorError(pasteCode, null);
+    showFileView('paste');
+    pasteName.focus();
+  });
+  pasteCode.addEventListener('input', () => {
+    if (pasteCode._codeError) {
+      pasteCode._codeError = null;
+      pasteCode.closest('.code-editor')?.classList.remove('has-error');
+    }
+    clearTimeout(pasteValidateTimer);
+    pasteValidateTimer = setTimeout(refreshPasteValidation, 300);
+  });
+  pasteCode.addEventListener('code-editor-submit', () => pasteConfirmBtn.click());
+  pasteCode.addEventListener('code-editor-format', formatPasteJson);
+  pasteCancelBtn.addEventListener('click', () => {
+    if (editingCandidateIdx != null) {
+      editingCandidateIdx = null;
+      clearTimeout(pasteValidateTimer);
+      setPasteStatus('');
+      setCodeEditorError(pasteCode, null);
+      showFileView('upload');
+      return;
+    }
+    editingFileId = null;
+    clearTimeout(pasteValidateTimer);
+    setPasteStatus('');
+    setCodeEditorError(pasteCode, null);
+    showFileView('main');
+  });
+  pasteConfirmBtn.addEventListener('click', () => {
+    const name = pasteName.value.trim();
+    if (!name) { setPasteStatus('请输入文件名称', false); pasteName.focus(); return; }
+    const result = analyzePasteContent();
+    if (result.empty) { setPasteStatus('请输入 JSON 内容', false); pasteCode.focus(); return; }
+    if (result.errors.length) {
+      applyPasteResult(result);
+      pasteCode.focus();
+      return;
+    }
+    if (editingCandidateIdx != null) {
+      const cand = uploadState && uploadState.candidates[editingCandidateIdx];
+      const idx = editingCandidateIdx;
+      editingCandidateIdx = null;
+      if (cand) {
+        cand.data = result.data;
+        cand.raw = pasteCode.value;
+        if (uploadState.selected === idx) {
+          uploadState.data = result.data;
+          uploadState.raw = cand.raw;
+        }
+        uploadName.value = name;
+        clearTimeout(pasteValidateTimer);
+        setPasteStatus('');
+        setCodeEditorError(pasteCode, null);
+        renderUploadCandidates();
+        showFileView('upload');
+        showToast(`已更新待选文件：${cand.path}`, 'success');
+        return;
+      }
+    }
+    const editingId = editingFileId;
+    editingFileId = null;
+    let message;
+    if (editingId) {
+      const record = fileRecords.find(r => r.id === editingId);
+      if (record) {
+        record.name = uniqueFileName(name, record.id);
+        record.data = result.data;
+        message = `已更新文件：${record.name}`;
+      } else {
+        const added = addFileRecord(name, result.data);
+        message = `已添加文件：${added.name}`;
+      }
+    } else {
+      const added = addFileRecord(name, result.data);
+      message = `已添加文件：${added.name}`;
+    }
+    clearTimeout(pasteValidateTimer);
+    setPasteStatus('');
+    setCodeEditorError(pasteCode, null);
+    renderFileList();
+    showFileView('main');
+    showToast(message, 'success');
+  });
+
+  function openEditFile(record) {
+    if (record.id === 'english' || record.id === 'standard') return;
+    editingCandidateIdx = null;
+    editingFileId = record.id;
+    clearTimeout(pasteValidateTimer);
+    pasteName.value = record.name;
+    let text = '{}';
+    try {
+      text = JSON.stringify(getFileData(record), null, 2);
+    } catch (err) {
+      text = '{}';
+    }
+    pasteCode.value = text;
+    pasteCode.setSelectionRange(0, 0);
+    pasteCode.scrollTop = 0;
+    pasteCode.scrollLeft = 0;
+    setPasteStatus('');
+    setCodeEditorError(pasteCode, null);
+    showFileView('paste');
+    fileTitle.textContent = '编辑文件';
+    pasteName.focus();
+  }
+
+  function addFileRecord(name, data) {
+    const id = 'upload-' + (++uploadSeq);
+    const finalName = uniqueFileName(name);
+    const record = { id, name: finalName, data };
+    fileRecords.push(record);
+    fileModes[id] = 'disabled';
+    renderFileList();
+    fileList.scrollTop = fileList.scrollHeight;
+    return record;
+  }
+
+  // ---------- 确认应用：按文件顺序组合全部卡片 ----------
+  function getFileData(record) {
+    if (record.data) return record.data;
+    if (record.id === 'english') return officialEnUsData || {};
+    if (record.id === 'standard') return officialZhCnData || {};
+    return {};
+  }
+
+  function addCommunityTranslation(entry, value) {
+    if (!value) return;
+    // 与原版译名相同或已存在的社区译名不重复显示在右侧
+    if (value === entry.official) return;
+    if (entry.community.some(c => c.translation === value)) return;
+    // 非原版键卡片：仅展示译名本身，不显示待提交/待审核标签与下载次数
+    if (entry.isNonOriginalKey) {
+      entry.community.push({ translation: value, downloads: 0, state: undefined });
+      return;
+    }
+    const dbList = officialCommunityData[entry.id] || [];
+    if (dbList.some(c => c.translation === value)) {
+      entry.community.push({
+        translation: value,
+        downloads: countMap.get(itemKey(entry.id, value)) || 0,
+        state: undefined
+      });
+      return;
+    }
+    // 数据库中不存在：优先沿用隐藏表/本地提交记录的状态，否则记为待提交并写入隐藏表
+    const stateKey = itemKey(entry.id, value);
+    const existingSub = localSubmissions.find(s => s.entry_id === entry.id && s.translation === value);
+    let state = uploadedTranslationStates.get(stateKey);
+    if (!state && existingSub) state = existingSub.state || 'pending';
+    if (!state) {
+      state = 'pending';
+      uploadedTranslationStates.set(stateKey, 'pending');
+    }
+    entry.community.push({ translation: value, downloads: 0, state });
+  }
+
+  function buildEntriesFromSelectedFiles() {
+    const entries = [];
+    const byId = new Map();
+    const originalKeys = new Set([
+      ...Object.keys(officialEnUsData || {}),
+      ...Object.keys(officialZhCnData || {})
+    ]);
+    const originalOnly = !!(originalOnlyCheck && originalOnlyCheck.checked);
+    for (const record of fileRecords) {
+      const mode = fileModes[record.id];
+      if (mode !== 'source' && mode !== 'translation') continue;
+      const data = getFileData(record);
+      const slot = mode === 'source' ? 'source' : 'official';
+      for (const [key, value] of Object.entries(data)) {
+        if (!key || typeof value !== 'string') continue;
+        if (originalOnly && !originalKeys.has(key)) continue;
+        // 判定一：此键已有则写入，否则创建新键
+        let entry = byId.get(key);
+        if (!entry) {
+          entry = { id: key, source: '', official: '', community: [] };
+          entries.push(entry);
+          byId.set(key, entry);
+        }
+        if (!entry[slot]) {
+          entry[slot] = value;
+          // 后续写入官方译文时，移除右侧此前因占用而暂存的同内容译名，避免重复
+          if (slot === 'official') {
+            const dupKey = itemKey(entry.id, value);
+            if (uploadedTranslationStates.has(dupKey)) uploadedTranslationStates.delete(dupKey);
+            entry.community = entry.community.filter(c => c.translation !== value);
+          }
+        } else if (entry[slot] !== value) {
+          addCommunityTranslation(entry, value);
+        }
+        // 判定二：此键属于原版则不加标签，不属于原版则该文件追加一个来源标签，与是否新建无关
+        if (originalKeys.has(key)) {
+          delete entry.fileLabels;
+          delete entry.isNonOriginalKey;
+        } else {
+          entry.isNonOriginalKey = true;
+          if (!Array.isArray(entry.fileLabels)) entry.fileLabels = [];
+          entry.fileLabels.push(record.name);
+        }
+      }
+    }
+    // 插入隐藏的本地手动记录（仅填充已存在的键，找不到键则忽略）
+    for (const sub of localSubmissions) {
+      if (!sub || !sub.entry_id || !sub.translation) continue;
+      const entry = byId.get(sub.entry_id);
+      if (!entry) continue;
+      if (entry.official === sub.translation) continue;
+      if (entry.community.some(c => c.translation === sub.translation)) continue;
+      const dbList = officialCommunityData[entry.id] || [];
+      if (dbList.some(c => c && c.translation === sub.translation)) continue;
+      entry.community.push({
+        translation: sub.translation,
+        downloads: 0,
+        state: sub.state || 'pending'
+      });
+    }
+    // 最后使用云端 translation.json 填充右侧社区译名，仅填充已存在的键
+    for (const entry of entries) {
+      const dbList = officialCommunityData[entry.id] || [];
+      for (const item of dbList) {
+        if (!item || typeof item.translation !== 'string') continue;
+        addCommunityTranslation(entry, item.translation);
+      }
+    }
+    return entries;
+  }
+
+  function applyFileSelection() {
+    const entries = buildEntriesFromSelectedFiles();
+    customFileEntriesActive = true;
+    allEntries = entries;
+    heightCache.wide.clear();
+    heightCache.narrow.clear();
+    heightStats.wide.sum = 0;
+    heightStats.wide.count = 0;
+    heightStats.narrow.sum = 0;
+    heightStats.narrow.count = 0;
+    pruneSelectedSet();
+    filteredEntries = computeFilteredEntries();
+    invalidatePrefix();
+    resetToTop();
+    updateSelectedCount();
+    updateViewAnchor();
+    updateListScrollbar();
+    closeFileModal();
+    showToast(entries.length ? `已应用：共 ${entries.length} 条` : '未生成任何卡片', entries.length ? 'success' : 'info');
+  }
+
+  applyBtn.addEventListener('click', applyFileSelection);
+
+  renderFileList();
+}
+
 // 提交所有待提交译名给 Worker（合并创建 Issue）
 document.getElementById('submit-all-btn').addEventListener('click', async () => {
   const pending = [];
   for (const e of allEntries) {
+    const hasOfficialKey = Object.prototype.hasOwnProperty.call(officialEnUsData, e.id)
+      || Object.prototype.hasOwnProperty.call(officialZhCnData, e.id);
+    if (!hasOfficialKey) continue; // 拒绝原版不存在的键
+    const officialTranslation = Object.prototype.hasOwnProperty.call(officialZhCnData, e.id) ? officialZhCnData[e.id] : '';
     for (const c of (e.community || [])) {
-      if (c.state === 'pending') {
-        pending.push({ id: e.id, translation: c.translation });
-      }
+      if (c.state !== 'pending') continue;
+      if (!c.translation) continue;
+      if (c.translation === officialTranslation) continue; // 拒绝与原版译文相同的更改
+      pending.push({ id: e.id, translation: c.translation });
     }
   }
   if (!pending.length) { showToast('没有待提交的译名', 'info'); return; }
@@ -2714,7 +4182,7 @@ function resetAutoReplacePanel() {
 function resetAutoSelectPanel() {
   if (batchSelect) stopBatchSelect(''); // 关闭时终止未完成的批量选取并清除候选闪烁
   autoSelectQuery.value = '';
-  autoSelectIgnoreExisting = false;
+  autoSelectIgnoreExisting = true;
   refreshIgnoreButton();
   autoSelectStatus.classList.remove('flash');
   setAutoStatus(autoSelectStatus, '');
@@ -2771,16 +4239,15 @@ autoReplaceRun.addEventListener('click', () => {
 });
 
 // 批量选取状态：query/idx/count 记录进度；waiting 为 true 时暂停在多个候选的条目上
-let autoSelectIgnoreExisting = false;
+let autoSelectIgnoreExisting = true;
 let batchSelect = null;
 
 function refreshIgnoreButton() {
-  autoSelectIgnoreBtn.setAttribute('aria-pressed', String(autoSelectIgnoreExisting));
-  autoSelectIgnoreBtn.textContent = autoSelectIgnoreExisting ? '已有选择项：修改' : '已有选择项：无视';
+  autoSelectIgnoreBtn.checked = autoSelectIgnoreExisting;
 }
 refreshIgnoreButton();
-autoSelectIgnoreBtn.addEventListener('click', () => {
-  autoSelectIgnoreExisting = !autoSelectIgnoreExisting;
+autoSelectIgnoreBtn.addEventListener('change', () => {
+  autoSelectIgnoreExisting = autoSelectIgnoreBtn.checked;
   refreshIgnoreButton();
 });
 
@@ -2854,7 +4321,7 @@ function processBatchSelect() {
     const entry = filteredEntries[batchSelect.idx];
     const matches = (entry.community || []).filter(c => c.translation.toLowerCase().includes(batchSelect.query));
     if (!matches.length) { batchSelect.idx++; continue; }
-    if (selectedTranslationFor(entry.id) != null && !autoSelectIgnoreExisting) { batchSelect.idx++; continue; }
+    if (selectedTranslationFor(entry.id) != null && autoSelectIgnoreExisting) { batchSelect.idx++; continue; }
     if (matches.length === 1) {
       // 已是当前选择时不重复计数
       if (selectedTranslationFor(entry.id) !== matches[0].translation) {
