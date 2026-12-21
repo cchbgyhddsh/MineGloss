@@ -30,6 +30,7 @@
       } catch (e) {}
     })();
   </script>
+  <link rel="stylesheet" href="./vendor/oreui/styles.css">
   <link rel="stylesheet" href="./style.css">
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"
     onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/jszip@3.10.1/dist/jszip.min.js';s.defer=true;document.head.appendChild(s);"></script>
@@ -64,24 +65,24 @@
       <div class="top-actions">
         <div class="top-actions-inner">
           <span class="selected-info">已选 <span id="selected-count">0</span> 条</span>
-          <button type="button" id="file-btn" class="px-box">
+          <ore-button type="button" id="file-btn" color="secondary">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             文件
-          </button>
-          <button type="button" id="submit-all-btn" class="px-box">
+          </ore-button>
+          <ore-button type="button" id="submit-all-btn" color="secondary">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M12 16V4M7 9l5-5 5 5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             提交
-          </button>
-          <button type="button" id="download-btn" class="px-box">
+          </ore-button>
+          <ore-button type="button" id="download-btn">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M12 4v12M7 11l5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             下载
-          </button>
+          </ore-button>
         </div>
       </div>
     </div>
@@ -95,10 +96,10 @@
               </svg>
             </button>
             <div class="ms-menu px-box" hidden>
-              <label class="ms-option" data-short="键"><input type="checkbox" value="key" checked><span>键</span></label>
-              <label class="ms-option" data-short="英文原文"><input type="checkbox" value="source" checked><span>英文原文</span></label>
-              <label class="ms-option" data-short="官方译名"><input type="checkbox" value="official" checked><span>官方译名</span></label>
-              <label class="ms-option" data-short="社区译名"><input type="checkbox" value="community" checked><span>社区译名</span></label>
+              <div class="ms-option" data-short="键"><ore-checkbox value="key" checked aria-label="键"></ore-checkbox><span>键</span></div>
+              <div class="ms-option" data-short="英文原文"><ore-checkbox value="source" checked aria-label="英文原文"></ore-checkbox><span>英文原文</span></div>
+              <div class="ms-option" data-short="官方译名"><ore-checkbox value="official" checked aria-label="官方译名"></ore-checkbox><span>官方译名</span></div>
+              <div class="ms-option" data-short="社区译名"><ore-checkbox value="community" checked aria-label="社区译名"></ore-checkbox><span>社区译名</span></div>
             </div>
           </div>
           <input id="search-input" type="text" placeholder="搜索：键 英文原文 官方译名 社区译名">
@@ -111,10 +112,10 @@
               </svg>
             </button>
             <div class="so-menu px-box" hidden>
-              <label class="ms-option"><input type="checkbox" value="case-sensitive"><span>区分大小写</span></label>
-              <label class="ms-option"><input type="checkbox" value="whole"><span>全词匹配</span></label>
-              <label class="ms-option"><input type="checkbox" value="fuzzy"><span>模糊匹配</span></label>
-              <label class="ms-option"><input type="checkbox" value="regex"><span>正则表达式</span></label>
+              <div class="ms-option"><ore-checkbox value="case-sensitive" aria-label="区分大小写"></ore-checkbox><span>区分大小写</span></div>
+              <div class="ms-option"><ore-checkbox value="whole" aria-label="全词匹配"></ore-checkbox><span>全词匹配</span></div>
+              <div class="ms-option"><ore-checkbox value="fuzzy" aria-label="模糊匹配"></ore-checkbox><span>模糊匹配</span></div>
+              <div class="ms-option"><ore-checkbox value="regex" aria-label="正则表达式"></ore-checkbox><span>正则表达式</span></div>
             </div>
           </div>
           <div id="search-history" class="sh px-box" role="listbox" aria-label="搜索历史" hidden>
@@ -122,30 +123,34 @@
           </div>
         </div>
         <div id="sort-select" class="cs" data-value="default" aria-label="排序">
-          <button type="button" class="cs-trigger px-box" aria-haspopup="listbox" aria-expanded="false" data-tip="排序方式">
+          <button type="button" class="cs-trigger px-box" aria-haspopup="true" aria-expanded="false" data-tip="排序方式">
             <span class="cs-value">默认排序</span>
             <svg class="cs-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <div class="cs-menu px-box" role="listbox" hidden>
-            <button type="button" class="cs-option" role="option" data-value="default">默认排序</button>
-            <button type="button" class="cs-option" role="option" data-value="community-count">按社区译名数量</button>
-            <button type="button" class="cs-option" role="option" data-value="total-downloads">按总下载量</button>
+          <div class="cs-menu px-box" hidden>
+            <ore-radio-group aria-label="排序方式">
+              <ore-radio value="default" checked>默认排序</ore-radio>
+              <ore-radio value="community-count">按社区译名数量</ore-radio>
+              <ore-radio value="total-downloads">按总下载量</ore-radio>
+            </ore-radio-group>
           </div>
         </div>
         <div id="filter-select" class="cs" data-value="all" aria-label="筛选">
-          <button type="button" class="cs-trigger px-box" aria-haspopup="listbox" aria-expanded="false" data-tip="筛选条件">
+          <button type="button" class="cs-trigger px-box" aria-haspopup="true" aria-expanded="false" data-tip="筛选条件">
             <span class="cs-value">全部</span>
             <svg class="cs-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <div class="cs-menu px-box" role="listbox" hidden>
-            <button type="button" class="cs-option" role="option" data-value="all">全部</button>
-            <button type="button" class="cs-option" role="option" data-value="has-community">有社区译名</button>
-            <button type="button" class="cs-option" role="option" data-value="pending">有待提交</button>
-            <button type="button" class="cs-option" role="option" data-value="review">有待审核</button>
+          <div class="cs-menu px-box" hidden>
+            <ore-radio-group aria-label="筛选条件">
+              <ore-radio value="all" checked>全部</ore-radio>
+              <ore-radio value="has-community">有社区译名</ore-radio>
+              <ore-radio value="pending">有待提交</ore-radio>
+              <ore-radio value="review">有待审核</ore-radio>
+            </ore-radio-group>
           </div>
         </div>
       </div>
@@ -157,7 +162,7 @@
       <div id="list-scrollbar" class="list-scrollbar" aria-hidden="true"><div id="list-scrollbar-thumb" class="list-scrollbar-thumb"></div></div>
       <div id="load-error" class="load-error px-box" hidden>
         <span class="load-error-text">数据加载失败，请检查网络后重试</span>
-        <button type="button" id="load-retry" class="px-box">重试</button>
+        <ore-button type="button" id="load-retry" color="secondary">重试</ore-button>
       </div>
       <div id="loading-indicator" class="loading-indicator" hidden>
         <span class="spinner"></span>
@@ -201,7 +206,7 @@
         <span>替换为</span>
         <span class="input-box px-box"><input id="auto-replace-to" type="text" autocomplete="off" placeholder="替换为---"></span>
       </label>
-      <button type="button" id="auto-replace-run" class="auto-run px-box">开始替换</button>
+      <ore-button type="button" id="auto-replace-run" class="auto-run">开始替换</ore-button>
       <p id="auto-replace-status" class="auto-status" hidden></p>
     </section>
     <section id="auto-select-panel" class="auto-panel px-box" aria-label="批量选取" hidden>
@@ -213,15 +218,14 @@
         <span>匹配内容</span>
         <span class="input-box px-box"><input id="auto-select-query" type="text" autocomplete="off" placeholder="社区译名中含有---"></span>
       </label>
-      <label class="mc-switch auto-ignore-switch">
-        <input type="checkbox" id="auto-select-ignore" checked>
-        <span class="mc-switch-track" aria-hidden="true"></span>
+      <div class="mc-switch auto-ignore-switch">
+        <ore-switch id="auto-select-ignore" checked aria-label="忽略已有选择项"></ore-switch>
         <span class="mc-switch-label">忽略已有选择项</span>
-      </label>
-      <button type="button" id="auto-select-run" class="auto-run px-box">开始选取</button>
+      </div>
+      <ore-button type="button" id="auto-select-run" class="auto-run">开始选取</ore-button>
       <div id="auto-select-wait" class="auto-wait" hidden>
-        <button type="button" id="auto-select-skip" class="px-box">跳过此条</button>
-        <button type="button" id="auto-select-stop" class="px-box">停止</button>
+        <ore-button type="button" id="auto-select-skip" color="secondary">跳过此条</ore-button>
+        <ore-button type="button" id="auto-select-stop" color="secondary">停止</ore-button>
       </div>
       <p id="auto-select-status" class="auto-status" hidden></p>
     </section>
@@ -302,8 +306,8 @@
       </label>
       <p id="zip-name-error" class="modal-error" hidden>文件名不能为空</p>
       <div class="modal-actions">
-        <button type="button" id="download-cancel" class="modal-cancel px-box">取消</button>
-        <button type="button" id="download-confirm" class="modal-confirm px-box">下载</button>
+        <ore-button type="button" id="download-cancel" class="modal-cancel" color="secondary">取消</ore-button>
+        <ore-button type="button" id="download-confirm" class="modal-confirm">下载</ore-button>
       </div>
     </div>
   </div>
@@ -314,8 +318,8 @@
       <ul id="submit-modal-list" class="submit-preview-list"></ul>
       <p id="submit-modal-empty" class="submit-preview-empty" hidden>没有待提交的译名</p>
       <div class="modal-actions">
-        <button type="button" id="submit-cancel" class="modal-cancel px-box">取消</button>
-        <button type="button" id="submit-confirm" class="modal-confirm px-box">确认提交</button>
+        <ore-button type="button" id="submit-cancel" class="modal-cancel" color="secondary">取消</ore-button>
+        <ore-button type="button" id="submit-confirm" class="modal-confirm">确认提交</ore-button>
       </div>
     </div>
   </div>
@@ -326,14 +330,13 @@
         <p class="file-hint">请选择各文件的显示位置，按序加载：</p>
         <ul id="file-list" class="file-list" aria-label="译名文件列表"></ul>
         <div class="modal-actions file-main-actions">
-          <label class="file-check file-original-only mc-switch">
-            <input type="checkbox" id="file-original-only">
-            <span class="mc-switch-track" aria-hidden="true"></span>
+          <div class="file-check file-original-only mc-switch">
+            <ore-switch id="file-original-only" aria-label="仅使用原版键"></ore-switch>
             <span class="mc-switch-label">仅使用原版键</span>
-          </label>
-          <button type="button" id="file-upload-btn" class="modal-cancel px-box">上传文件</button>
-          <button type="button" id="file-paste-btn" class="modal-cancel px-box">粘贴 JSON</button>
-          <button type="button" id="file-apply-btn" class="modal-confirm px-box">确认应用</button>
+          </div>
+          <ore-button type="button" id="file-upload-btn" class="modal-cancel" color="secondary">上传文件</ore-button>
+          <ore-button type="button" id="file-paste-btn" class="modal-cancel" color="secondary">粘贴 JSON</ore-button>
+          <ore-button type="button" id="file-apply-btn" class="modal-confirm">确认应用</ore-button>
         </div>
       </div>
       <div id="file-upload-view" class="file-view" hidden>
@@ -347,9 +350,9 @@
         </div>
         <p id="file-upload-error" class="file-view-error" hidden></p>
         <div class="modal-actions">
-          <button type="button" id="file-upload-cancel" class="modal-cancel px-box">取消</button>
-          <button type="button" id="file-upload-repick" class="modal-cancel px-box">重新上传</button>
-          <button type="button" id="file-upload-confirm" class="modal-confirm px-box">确定</button>
+          <ore-button type="button" id="file-upload-cancel" class="modal-cancel" color="secondary">取消</ore-button>
+          <ore-button type="button" id="file-upload-repick" class="modal-cancel" color="secondary">重新上传</ore-button>
+          <ore-button type="button" id="file-upload-confirm" class="modal-confirm">确定</ore-button>
         </div>
       </div>
       <div id="file-paste-view" class="file-view" hidden>
@@ -362,10 +365,12 @@
             <div class="code-editor-bar">
               <span class="code-editor-title"><span class="code-editor-dot" aria-hidden="true"></span>JSON</span>
               <div class="code-editor-actions">
+                <button type="button" class="code-editor-btn" data-code-action="undo" disabled>撤销</button>
                 <button type="button" class="code-editor-btn" data-code-action="clear">清空</button>
                 <button type="button" class="code-editor-btn" data-code-action="copy">复制</button>
                 <button type="button" class="code-editor-btn" data-code-action="unicode">Unicode解码</button>
                 <button type="button" class="code-editor-btn" data-code-action="format">整理格式</button>
+                <button type="button" class="code-editor-btn" data-code-action="fullscreen" aria-pressed="false">全屏</button>
               </div>
             </div>
             <div class="code-editor-body">
@@ -385,8 +390,8 @@
         </div>
         <p id="file-paste-status" class="file-view-status" hidden></p>
         <div class="modal-actions">
-          <button type="button" id="file-paste-cancel" class="modal-cancel px-box">取消</button>
-          <button type="button" id="file-paste-confirm" class="modal-confirm px-box">确定</button>
+          <ore-button type="button" id="file-paste-cancel" class="modal-cancel" color="secondary">取消</ore-button>
+          <ore-button type="button" id="file-paste-confirm" class="modal-confirm">确定</ore-button>
         </div>
       </div>
       <input type="file" id="file-upload-input" class="file-input-hidden" accept=".json,.zip,application/json,application/zip">
@@ -397,11 +402,12 @@
       <h3 id="reset-cache-title">重新进入麦译拾遗？</h3>
       <p class="reset-warning">此操作将清空本站所有本地缓存，包括数据缓存、搜索历史、已选改动、待提交的译名等，无法找回！</p>
       <div class="modal-actions">
-        <button type="button" id="reset-cache-cancel" class="modal-cancel px-box">取消</button>
-        <button type="button" id="reset-cache-confirm" class="modal-confirm px-box">确认</button>
+        <ore-button type="button" id="reset-cache-cancel" class="modal-cancel" color="secondary">取消</ore-button>
+        <ore-button type="button" id="reset-cache-confirm" class="modal-confirm">确认</ore-button>
       </div>
     </div>
   </div>
+  <script defer src="./vendor/oreui/oreui.js"></script>
   <script defer src="./hyphenation-en.js"></script>
   <script defer src="./app.js"></script>
 </body>

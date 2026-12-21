@@ -101,10 +101,281 @@ function itemKey(entryId, translation) {
   return entryId + '\0' + translation;
 }
 
+const HTML_ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
+  const str = String(s);
+  if (!/[&<>"']/.test(str)) return str;
+  return str.replace(/[&<>"']/g, c => HTML_ESCAPE_MAP[c]);
+}
+
+// OreUI Checkbox 行为：OreUI 样式提供外观，这里补齐自定义元素的交互与无障碍状态
+if (!customElements.get('ore-checkbox')) {
+  class OreCheckbox extends HTMLElement {
+    static get observedAttributes() { return ['checked', 'disabled']; }
+    constructor() {
+      super();
+      this._origTabIndex = null;
+    }
+    get checked() { return this.hasAttribute('checked'); }
+    set checked(value) {
+      if (value) this.setAttribute('checked', '');
+      else this.removeAttribute('checked');
+    }
+    get disabled() { return this.hasAttribute('disabled'); }
+    set disabled(value) {
+      if (value) this.setAttribute('disabled', '');
+      else this.removeAttribute('disabled');
+    }
+    get value() { return this.getAttribute('value') ?? 'on'; }
+    set value(val) { this.setAttribute('value', String(val)); }
+    connectedCallback() {
+      if (!this.hasAttribute('tabindex')) this.tabIndex = 0;
+      this.setAttribute('role', 'checkbox');
+      this.addEventListener('click', this._onClick);
+      this.addEventListener('keydown', this._onKeyDown);
+      this.addEventListener('keyup', this._onKeyUp);
+      this.addEventListener('pointerdown', this._onPointerDown);
+      this.addEventListener('blur', this._onBlur);
+      this._syncState();
+    }
+    disconnectedCallback() {
+      this.removeEventListener('click', this._onClick);
+      this.removeEventListener('keydown', this._onKeyDown);
+      this.removeEventListener('keyup', this._onKeyUp);
+      this.removeEventListener('pointerdown', this._onPointerDown);
+      this.removeEventListener('blur', this._onBlur);
+    }
+    attributeChangedCallback() { this._syncState(); }
+    _syncState() {
+      this.setAttribute('aria-checked', String(this.checked));
+      this.setAttribute('aria-disabled', String(this.disabled));
+      if (this.disabled) {
+        if (this._origTabIndex === null) this._origTabIndex = this.getAttribute('tabindex');
+        this.tabIndex = -1;
+      } else if (this._origTabIndex !== null) {
+        const prev = this._origTabIndex;
+        this._origTabIndex = null;
+        if (prev === null) this.removeAttribute('tabindex');
+        else this.setAttribute('tabindex', prev);
+      }
+    }
+    _toggle() {
+      this.checked = !this.checked;
+      this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      this.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    _onClick = (e) => {
+      if (this.disabled) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      this._toggle();
+    };
+    _onKeyDown = (e) => {
+      if (this.disabled) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        this.setAttribute('pressed', '');
+      }
+    };
+    _onKeyUp = (e) => {
+      if (this.disabled) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        this._onBlur();
+        this.click();
+      }
+    };
+    _onPointerDown = (e) => {
+      if (this.disabled || e.button !== 0) return;
+      this.setAttribute('pressed', '');
+      window.addEventListener('pointerup', this._onBlur, { once: true });
+      window.addEventListener('pointercancel', this._onBlur, { once: true });
+    };
+    _onBlur = () => {
+      this.removeAttribute('pressed');
+      window.removeEventListener('pointerup', this._onBlur);
+      window.removeEventListener('pointercancel', this._onBlur);
+    };
+  }
+  customElements.define('ore-checkbox', OreCheckbox);
+}
+
+// OreUI Radio / Radio Group 行为：OreUI 样式提供外观，这里补齐互斥选择、键盘与无障碍状态
+if (!customElements.get('ore-radio')) {
+  class OreRadio extends HTMLElement {
+    static get observedAttributes() { return ['checked', 'disabled']; }
+    constructor() {
+      super();
+      this._origTabIndex = null;
+    }
+    get checked() { return this.hasAttribute('checked'); }
+    set checked(value) {
+      if (value) this.setAttribute('checked', '');
+      else this.removeAttribute('checked');
+    }
+    get disabled() { return this.hasAttribute('disabled'); }
+    set disabled(value) {
+      if (value) this.setAttribute('disabled', '');
+      else this.removeAttribute('disabled');
+    }
+    get value() { return this.getAttribute('value') ?? 'on'; }
+    set value(val) { this.setAttribute('value', String(val)); }
+    get name() { return this.getAttribute('name') || ''; }
+    set name(val) { this.setAttribute('name', String(val)); }
+    connectedCallback() {
+      if (!this.hasAttribute('tabindex')) this.tabIndex = -1;
+      this.setAttribute('role', 'radio');
+      this.addEventListener('click', this._onClick);
+      this.addEventListener('keydown', this._onKeyDown);
+      this.addEventListener('keyup', this._onKeyUp);
+      this.addEventListener('pointerdown', this._onPointerDown);
+      this.addEventListener('blur', this._onBlur);
+      this._syncState();
+      this._group()?._syncTabStops?.();
+    }
+    disconnectedCallback() {
+      this.removeEventListener('click', this._onClick);
+      this.removeEventListener('keydown', this._onKeyDown);
+      this.removeEventListener('keyup', this._onKeyUp);
+      this.removeEventListener('pointerdown', this._onPointerDown);
+      this.removeEventListener('blur', this._onBlur);
+    }
+    attributeChangedCallback(name) {
+      this._syncState();
+      if (name === 'checked' && this.checked) {
+        const group = this._group();
+        if (!group) return;
+        for (const radio of group.querySelectorAll('ore-radio')) {
+          if (radio !== this && radio.checked) radio.checked = false;
+        }
+        group._syncTabStops?.();
+      }
+    }
+    _group() { return this.closest('ore-radio-group'); }
+    _syncState() {
+      this.setAttribute('aria-checked', String(this.checked));
+      this.setAttribute('aria-disabled', String(this.disabled));
+      if (this.disabled) {
+        if (this._origTabIndex === null) this._origTabIndex = this.getAttribute('tabindex');
+        this.tabIndex = -1;
+      } else if (this._origTabIndex !== null) {
+        const prev = this._origTabIndex;
+        this._origTabIndex = null;
+        if (prev === null) this.removeAttribute('tabindex');
+        else this.setAttribute('tabindex', prev);
+      }
+    }
+    _select() {
+      if (this.disabled || this.checked) return;
+      const group = this._group();
+      if (group) {
+        for (const radio of group.querySelectorAll('ore-radio')) {
+          if (radio !== this && radio.checked) radio.checked = false;
+        }
+      }
+      this.checked = true;
+      this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      this.dispatchEvent(new Event('change', { bubbles: true }));
+      group?._syncTabStops?.();
+    }
+    _onClick = (e) => {
+      if (this.disabled) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      this._select();
+    };
+    _onKeyDown = (e) => {
+      if (this.disabled) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        this.setAttribute('pressed', '');
+        return;
+      }
+      const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1
+        : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 0;
+      if (!step) return;
+      const group = this._group();
+      if (!group) return;
+      const radios = Array.from(group.querySelectorAll('ore-radio')).filter(r => !r.disabled);
+      const idx = radios.indexOf(this);
+      if (idx < 0 || !radios.length) return;
+      e.preventDefault();
+      const next = radios[(idx + step + radios.length) % radios.length];
+      next._select();
+      next.focus();
+    };
+    _onKeyUp = (e) => {
+      if (this.disabled) return;
+      if (e.key === ' ') {
+        e.preventDefault();
+        this._onBlur();
+        this._select();
+      }
+    };
+    _onPointerDown = (e) => {
+      if (this.disabled || e.button !== 0) return;
+      this.setAttribute('pressed', '');
+      window.addEventListener('pointerup', this._onBlur, { once: true });
+      window.addEventListener('pointercancel', this._onBlur, { once: true });
+    };
+    _onBlur = () => {
+      this.removeAttribute('pressed');
+      window.removeEventListener('pointerup', this._onBlur);
+      window.removeEventListener('pointercancel', this._onBlur);
+    };
+  }
+  customElements.define('ore-radio', OreRadio);
+}
+
+if (!customElements.get('ore-radio-group')) {
+  class OreRadioGroup extends HTMLElement {
+    connectedCallback() {
+      if (!this.hasAttribute('role')) this.setAttribute('role', 'radiogroup');
+      this.addEventListener('change', this._onChange);
+      this._syncTabStops();
+    }
+    disconnectedCallback() {
+      this.removeEventListener('change', this._onChange);
+    }
+    get value() {
+      const checked = this.querySelector('ore-radio[checked]');
+      return checked ? checked.value : '';
+    }
+    set value(val) {
+      const target = String(val);
+      let matched = false;
+      for (const radio of this.querySelectorAll('ore-radio')) {
+        const on = !matched && radio.value === target;
+        radio.checked = on;
+        if (on) matched = true;
+      }
+      this._syncTabStops();
+    }
+    _onChange = (e) => {
+      const radio = e.target;
+      if (!(radio instanceof Element) || !radio.matches('ore-radio') || radio.closest('ore-radio-group') !== this) return;
+      if (radio.checked) {
+        for (const other of this.querySelectorAll('ore-radio')) {
+          if (other !== radio && other.checked) other.checked = false;
+        }
+      }
+      this._syncTabStops();
+    };
+    _syncTabStops() {
+      const radios = Array.from(this.querySelectorAll('ore-radio'));
+      if (!radios.length) return;
+      const enabled = radios.filter(r => !r.disabled);
+      const active = enabled.find(r => r.checked) || enabled[0] || null;
+      for (const radio of radios) {
+        radio.setAttribute('tabindex', radio === active ? '0' : '-1');
+      }
+    }
+  }
+  customElements.define('ore-radio-group', OreRadioGroup);
 }
 
 // ---------- 英文断词：为两端对齐时过大的单词间距提供拆分机会 ----------
@@ -1000,7 +1271,7 @@ function communityItemHtml(entryId, c, official, hideMeta = false) {
   }
   return `<div class="community-item px-box${selected}"`
     + ` data-entry-id="${escapeHtml(entryId)}" data-translation="${escapeHtml(c.translation)}">`
-    + `<input type="checkbox" class="check" tabindex="-1" aria-hidden="true"${selected ? ' checked' : ''}>`
+    + `<ore-checkbox class="check" tabindex="-1" aria-hidden="true"${selected ? ' checked' : ''}></ore-checkbox>`
     + `<span class="text">${communityTextHtml(c.translation, official || '')}</span>`
     + tagHtml
     + dlCountHtml
@@ -1035,7 +1306,7 @@ function buildEntry(e) {
       <div class="choices">${community.map(c => communityItemHtml(e.id, c, e.official, !!e.isNonOriginalKey)).join('')}</div>
       <div class="submit-row">
         <span class="input-box px-box"><input type="text" class="new-translation" maxlength="2048" placeholder="输入新译名" enterkeyhint="done" value="${escapeHtml(draft)}"></span>
-        <button type="button" class="submit-own px-box">确定</button>
+        <ore-button type="button" class="submit-own" color="secondary">确定</ore-button>
       </div>
     </div>`;
   return li;
@@ -2005,15 +2276,24 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDropdowns();
 });
 
-// 共用一套展开/收起与选中逻辑：.ms 为多选（复选框），.cs 为单选（互斥选项）
+// 点击复选框所在行的文字区域时同样切换勾选
+document.addEventListener('click', (e) => {
+  const option = e.target.closest?.('.ms-option');
+  if (!option || e.target.closest('ore-checkbox')) return;
+  const box = option.querySelector('ore-checkbox');
+  if (box && !box.disabled) box.click();
+});
+
+// 共用一套展开/收起与选中逻辑：.ms 为多选（复选框），.cs 为单选（OreUI Radio Group）
 function setupDropdown(root) {
   const isMulti = root.classList.contains('ms');
   const trigger = root.querySelector(isMulti ? '.ms-trigger' : '.cs-trigger');
   const menu = root.querySelector(isMulti ? '.ms-menu' : '.cs-menu');
   const valueEl = isMulti ? null : root.querySelector('.cs-value');
   const searchInput = isMulti ? document.getElementById('search-input') : null;
-  const options = Array.from(menu.querySelectorAll('.cs-option'));
-  const boxes = isMulti ? Array.from(menu.querySelectorAll('input[type="checkbox"]')) : [];
+  const radioGroup = isMulti ? null : menu.querySelector('ore-radio-group');
+  const radios = isMulti ? [] : Array.from(menu.querySelectorAll('ore-radio'));
+  const boxes = isMulti ? Array.from(menu.querySelectorAll('ore-checkbox')) : [];
   const checked = new Set(boxes.filter(b => b.checked).map(b => b.value));
 
   function renderValue() {
@@ -2026,13 +2306,9 @@ function setupDropdown(root) {
       return;
     }
     const current = root.value;
-    const opt = options.find(o => o.dataset.value === current);
-    valueEl.textContent = opt ? opt.textContent : current;
-    for (const o of options) {
-      const on = o.dataset.value === current;
-      o.classList.toggle('selected', on);
-      o.setAttribute('aria-selected', String(on));
-    }
+    if (radioGroup) radioGroup.value = current;
+    const radio = radios.find(r => r.value === current);
+    valueEl.textContent = radio ? radio.textContent.trim() : current;
   }
 
   function setOpen(open) {
@@ -2051,7 +2327,7 @@ function setupDropdown(root) {
     // 复选框变化后保持展开，方便连续勾选；禁止取消最后一个字段
     menu.addEventListener('change', (e) => {
       const box = e.target;
-      if (!box.matches('input[type="checkbox"]')) return;
+      if (!box.matches('ore-checkbox')) return;
       if (!box.checked && checked.size === 1) {
         box.checked = true;
         menu.classList.remove('denied');
@@ -2067,12 +2343,15 @@ function setupDropdown(root) {
   } else {
     root.value = root.dataset.value || '';
     menu.addEventListener('click', (e) => {
-      const opt = e.target.closest('.cs-option');
-      if (!opt) return;
+      if (!(e.target instanceof Element) || !e.target.closest('ore-radio')) return;
       setOpen(false);
-      if (opt.dataset.value === root.value) return;
-      root.value = opt.dataset.value;
-      root.dataset.value = opt.dataset.value;
+    });
+    menu.addEventListener('change', (e) => {
+      const radio = e.target;
+      if (!(radio instanceof Element) || !radio.matches('ore-radio')) return;
+      if (radio.value === root.value) return;
+      root.value = radio.value;
+      root.dataset.value = radio.value;
       renderValue();
       root.dispatchEvent(new Event('change'));
     });
@@ -2087,7 +2366,7 @@ function setupDropdown(root) {
 function setupSearchOptions(root) {
   const trigger = root.querySelector('.so-trigger');
   const menu = root.querySelector('.so-menu');
-  const boxes = Array.from(menu.querySelectorAll('input[type="checkbox"]'));
+  const boxes = Array.from(menu.querySelectorAll('ore-checkbox'));
   const caseBox = boxes.find(b => b.value === 'case-sensitive');
   const wholeBox = boxes.find(b => b.value === 'whole');
   const fuzzyBox = boxes.find(b => b.value === 'fuzzy');
@@ -2116,7 +2395,7 @@ function setupSearchOptions(root) {
 
   menu.addEventListener('change', (e) => {
     const box = e.target;
-    if (!box.matches('input[type="checkbox"]') || box.disabled) return;
+    if (!box.matches('ore-checkbox') || box.disabled) return;
     sync();
     root.dispatchEvent(new Event('change'));
   });
@@ -2358,54 +2637,85 @@ const JSON_CODE_TOKEN_RE = /("(?:\\.|[^"\\])*")([ \t]*:)?|(-?\b\d+(?:\.\d+)?(?:[
 function tokenizeJsonCode(text) {
   const tokens = [];
   const errors = [];
-  let i = 0;
   const len = text.length;
+  const isDigit = c => c >= 48 && c <= 57;
+  const isWordChar = c => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+  let i = 0;
   while (i < len) {
-    const ch = text[i];
-    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') { i++; continue; }
-    if (ch === '"') {
+    const code = text.charCodeAt(i);
+    if (code === 32 || code === 9 || code === 10 || code === 13) { i++; continue; }
+    if (code === 34) {
       const start = i;
       i++;
       let closed = false;
       while (i < len) {
-        const c = text[i];
-        if (c === '\\') {
+        const c = text.charCodeAt(i);
+        if (c === 92) {
           if (i + 1 >= len) { i++; break; }
           i += 2;
           continue;
         }
-        if (c === '"') { i++; closed = true; break; }
-        if (c === '\n' || c === '\r') break;
+        if (c === 34) { i++; closed = true; break; }
+        if (c === 10 || c === 13) break;
         i++;
       }
       tokens.push({ type: 'string', value: text.slice(start, i), start, end: i, closed });
-      if (!closed) errors.push({ index: start, end: i, message: '字符串未闭合' });
+      if (!closed) errors.push({ index: start, end: i, message: '字符串缺少结束引号 "' });
       continue;
     }
-    if (ch === '{' || ch === '}' || ch === '[' || ch === ']' || ch === ':' || ch === ',') {
-      tokens.push({ type: ch, value: ch, start: i, end: i + 1 });
+    if (code === 123 || code === 125 || code === 91 || code === 93 || code === 58 || code === 44) {
+      tokens.push({ type: text[i], value: text[i], start: i, end: i + 1 });
       i++;
       continue;
     }
-    if (ch === '-' || (ch >= '0' && ch <= '9')) {
-      const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i));
-      if (m) {
-        tokens.push({ type: 'number', value: m[0], start: i, end: i + m[0].length });
-        i += m[0].length;
+    if (code === 45 || isDigit(code)) {
+      const start = i;
+      if (code === 45) i++;
+      let valid = false;
+      if (i < len && text.charCodeAt(i) === 48) {
+        i++;
+        valid = true;
+      } else {
+        const digitsStart = i;
+        while (i < len && isDigit(text.charCodeAt(i))) i++;
+        if (i > digitsStart) valid = true;
+      }
+      if (valid) {
+        if (i < len && text.charCodeAt(i) === 46) {
+          const dotPos = i;
+          i++;
+          const fracStart = i;
+          while (i < len && isDigit(text.charCodeAt(i))) i++;
+          if (i === fracStart) i = dotPos;
+        }
+        if (i < len && (text.charCodeAt(i) === 101 || text.charCodeAt(i) === 69)) {
+          const expPos = i;
+          i++;
+          if (i < len && (text.charCodeAt(i) === 43 || text.charCodeAt(i) === 45)) i++;
+          const expStart = i;
+          while (i < len && isDigit(text.charCodeAt(i))) i++;
+          if (i === expStart) i = expPos;
+        }
+        tokens.push({ type: 'number', value: text.slice(start, i), start, end: i });
         continue;
       }
-      errors.push({ index: i, end: i + 1, message: '无效的数字' });
-      tokens.push({ type: 'raw', value: ch, start: i, end: i + 1 });
-      i++;
+      errors.push({ index: start, end: start + 1, message: '无效的数字' });
+      tokens.push({ type: 'raw', value: text[start], start, end: start + 1 });
+      i = start + 1;
       continue;
     }
-    const literal = /^(?:true|false|null)\b/.exec(text.slice(i));
-    if (literal) {
-      tokens.push({ type: 'literal', value: literal[0], start: i, end: i + literal[0].length });
-      i += literal[0].length;
+    const literalLen = (code === 116 && text.startsWith('true', i)) ? 4
+      : (code === 102 && text.startsWith('false', i)) ? 5
+      : (code === 110 && text.startsWith('null', i)) ? 4 : 0;
+    if (literalLen && !isWordChar(text.charCodeAt(i + literalLen))) {
+      tokens.push({ type: 'literal', value: text.slice(i, i + literalLen), start: i, end: i + literalLen });
+      i += literalLen;
       continue;
     }
-    errors.push({ index: i, end: i + 1, message: `无法识别的字符 "${ch}"` });
+    const ch = text[i];
+    const fullwidth = '“”‘’：，｛｝［］；、';
+    const hint = fullwidth.includes(ch) ? '（请改用英文半角符号）' : '';
+    errors.push({ index: i, end: i + 1, message: `无法识别的字符 "${ch}"${hint}` });
     tokens.push({ type: 'raw', value: ch, start: i, end: i + 1 });
     i++;
   }
@@ -2421,7 +2731,7 @@ function validateJsonTokens(tokens) {
     end: tok ? tok.end : endIndex,
     message
   });
-  const missingClose = ch => errors.push({ index: endIndex, end: endIndex, message: `缺少结束的 ${ch}` });
+  const missingClose = ch => errors.push({ index: endIndex, end: endIndex, message: `缺少结束的 "${ch}"` });
 
   function parseValue() {
     const tok = tokens[pos];
@@ -2433,7 +2743,7 @@ function validateJsonTokens(tokens) {
       addError(tok, '缺少值');
       return;
     }
-    addError(tok, `意外的 ${tok.value}`);
+    addError(tok, `意外的 "${tok.value}"`);
     pos++;
   }
 
@@ -2446,7 +2756,7 @@ function validateJsonTokens(tokens) {
       const tok = tokens[pos];
       if (tok.type === '}') { pos++; return; }
       if (tok.type === ',') { addError(tok, '多余的逗号'); pos++; continue; }
-      if (tok.type !== 'string') { addError(tok, '对象的键必须是字符串'); pos++; continue; }
+      if (tok.type !== 'string') { addError(tok, '对象的键必须用双引号包裹'); pos++; continue; }
       const keyTok = tok;
       pos++;
       const colon = tokens[pos];
@@ -2454,7 +2764,7 @@ function validateJsonTokens(tokens) {
         pos++;
         parseValue();
       } else {
-        addError(keyTok, '缺少冒号');
+        addError(keyTok, '键后缺少冒号 ":"');
       }
       const next = tokens[pos];
       if (!next) { missingClose('}'); return; }
@@ -2466,7 +2776,7 @@ function validateJsonTokens(tokens) {
         continue;
       }
       if (next.type === '}') { pos++; return; }
-      addError(next, '缺少逗号');
+      addError(next, '上一项后缺少逗号 ","');
     }
     missingClose('}');
   }
@@ -2480,7 +2790,7 @@ function validateJsonTokens(tokens) {
       const tok = tokens[pos];
       if (tok.type === ']') { pos++; return; }
       if (tok.type === ',') { addError(tok, '多余的逗号'); pos++; continue; }
-      if (tok.type === '}' || tok.type === ':') { addError(tok, `意外的 ${tok.value}`); pos++; continue; }
+      if (tok.type === '}' || tok.type === ':') { addError(tok, `意外的 "${tok.value}"`); pos++; continue; }
       parseValue();
       const next = tokens[pos];
       if (!next) { missingClose(']'); return; }
@@ -2492,61 +2802,93 @@ function validateJsonTokens(tokens) {
         continue;
       }
       if (next.type === ']') { pos++; return; }
-      addError(next, '缺少逗号');
+      addError(next, '上一项后缺少逗号 ","');
     }
     missingClose(']');
   }
 
   if (tokens.length) {
     parseValue();
-    if (pos < tokens.length) addError(tokens[pos], `多余的内容 ${tokens[pos].value}`);
+    if (pos < tokens.length) addError(tokens[pos], `存在多余内容 "${tokens[pos].value}"`);
   }
   return errors;
 }
 
 // 基于词法 token 的容错整理：保留字符串原始转义，存在语法错误时也能整理已识别的部分
+// 使用分块数组拼接代替字符串反复拼接与正则回扫，避免大文件时退化为 O(n²)
 function formatJsonTokens(tokens) {
   if (!tokens.length) return '';
-  let out = '';
+  const chunks = [];
   let indent = 0;
-  const indentUnit = '  ';
-  const trimEndSpaces = () => { out = out.replace(/[ \t]+$/, ''); };
+  const indentCache = [''];
+  const getIndent = level => {
+    while (indentCache.length <= level) indentCache.push(indentCache[indentCache.length - 1] + '  ');
+    return indentCache[level];
+  };
+  const endsWithNewline = () => {
+    for (let i = chunks.length - 1; i >= 0; i--) {
+      const chunk = chunks[i];
+      if (chunk) return chunk[chunk.length - 1] === '\n';
+    }
+    return false;
+  };
+  const endsWithSpace = () => {
+    for (let i = chunks.length - 1; i >= 0; i--) {
+      const chunk = chunks[i];
+      if (chunk) {
+        const last = chunk[chunk.length - 1];
+        return last === ' ' || last === '\t';
+      }
+    }
+    return false;
+  };
+  const trimEndSpaces = () => {
+    while (chunks.length) {
+      const last = chunks[chunks.length - 1];
+      let end = last.length;
+      while (end > 0 && (last[end - 1] === ' ' || last[end - 1] === '\t')) end--;
+      if (end === last.length) break;
+      if (end === 0) { chunks.pop(); continue; }
+      chunks[chunks.length - 1] = last.slice(0, end);
+      break;
+    }
+  };
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     const prev = tokens[i - 1];
     const next = tokens[i + 1];
     if (tok.type === '{' || tok.type === '[') {
-      out += tok.value;
+      chunks.push(tok.value);
       const empty = next && ((tok.type === '{' && next.type === '}') || (tok.type === '[' && next.type === ']'));
       if (!empty) {
         indent++;
-        out += '\n' + indentUnit.repeat(indent);
+        chunks.push('\n', getIndent(indent));
       }
     } else if (tok.type === '}' || tok.type === ']') {
       const empty = prev && ((tok.type === '}' && prev.type === '{') || (tok.type === ']' && prev.type === '['));
       trimEndSpaces();
       if (!empty) {
         indent = Math.max(0, indent - 1);
-        if (out && !out.endsWith('\n')) out += '\n';
-        out += indentUnit.repeat(indent);
+        if (chunks.length && !endsWithNewline()) chunks.push('\n');
+        chunks.push(getIndent(indent));
       }
-      out += tok.value;
+      chunks.push(tok.value);
     } else if (tok.type === ',') {
       trimEndSpaces();
-      out += ',\n' + indentUnit.repeat(indent);
+      chunks.push(',\n', getIndent(indent));
     } else if (tok.type === ':') {
       trimEndSpaces();
-      out += ': ';
+      chunks.push(': ');
     } else {
       if (prev && (prev.type === 'string' || prev.type === 'number' || prev.type === 'literal'
         || prev.type === '}' || prev.type === ']')
-        && out && !out.endsWith('\n') && !/[ \t]$/.test(out)) {
-        out += ' ';
+        && chunks.length && !endsWithNewline() && !endsWithSpace()) {
+        chunks.push(' ');
       }
-      out += tok.value;
+      chunks.push(tok.value);
     }
   }
-  return out.replace(/[ \t]+$/gm, '').trim();
+  return chunks.join('').replace(/[ \t]+$/gm, '').trim();
 }
 
 function formatJsonCode(text) {
@@ -2562,9 +2904,15 @@ function analyzeJsonCode(text) {
 
 function getLineColumnPosition(text, index) {
   const clamped = Math.max(0, Math.min(index, text.length));
-  const before = text.slice(0, clamped);
-  const lastBreak = before.lastIndexOf('\n');
-  return { line: before.split('\n').length, column: clamped - lastBreak };
+  let line = 1;
+  let lastBreak = -1;
+  for (let i = 0; i < clamped; i++) {
+    if (text.charCodeAt(i) === 10) {
+      line++;
+      lastBreak = i;
+    }
+  }
+  return { line, column: clamped - lastBreak };
 }
 
 function extractJsonErrorIndex(message, text) {
@@ -2682,15 +3030,178 @@ function highlightCodeLine(line, language, errStart = -1, errEnd = -1) {
   return html;
 }
 
+const CODE_EDITOR_WINDOW_OVERSCAN = 8;
+
+function getCodeEditorWindowRange(textarea, lineCount) {
+  const editor = textarea.closest('.code-editor');
+  const highlightEl = editor?.querySelector('.code-editor-highlight');
+  if (highlightEl) {
+    const cs = getComputedStyle(highlightEl);
+    const lh = parseFloat(cs.lineHeight);
+    if (Number.isFinite(lh) && lh > 0) textarea._codeLineHeight = lh;
+    const pt = parseFloat(cs.paddingTop);
+    if (Number.isFinite(pt)) textarea._codePadTop = pt;
+  }
+  const lineHeight = textarea._codeLineHeight || 20;
+  const padTop = textarea._codePadTop || 0;
+  const viewH = textarea.clientHeight || 480;
+  const scrollTop = textarea.scrollTop || 0;
+  const safeLineCount = Math.max(1, lineCount);
+  const first = Math.min(safeLineCount - 1, Math.max(0, Math.floor((scrollTop - padTop) / lineHeight)));
+  const visibleCount = Math.ceil(viewH / lineHeight) + 2;
+  const start = Math.min(safeLineCount, Math.max(0, first - CODE_EDITOR_WINDOW_OVERSCAN));
+  const end = Math.max(start, Math.min(safeLineCount, first + visibleCount + CODE_EDITOR_WINDOW_OVERSCAN));
+  return { start, end, lineHeight };
+}
+
+// 仅渲染视口附近的行，避免大 JSON 在加载 / 整理 / 输入时生成成千上万个节点
+function renderCodeEditorHighlightWindow(textarea, force = false) {
+  const editor = textarea.closest('.code-editor');
+  if (!editor) return;
+  const codeEl = editor.querySelector('.code-editor-highlight code');
+  if (!codeEl) return;
+  const value = textarea.value;
+  const lines = textarea._codeLines || (textarea._codeLines = value ? value.split('\n') : ['']);
+  const lineCount = lines.length;
+  const tooLarge = value.length > CODE_EDITOR_HIGHLIGHT_MAX_LEN || lineCount > CODE_EDITOR_HIGHLIGHT_MAX_LINES;
+  if (tooLarge) {
+    if (textarea._codeWindowMode !== 'plain' || codeEl.textContent !== value) {
+      textarea._codeWindowMode = 'plain';
+      textarea._codeWindowStart = 0;
+      textarea._codeWindowEnd = lineCount;
+      codeEl.textContent = value;
+    }
+    return;
+  }
+  textarea._codeWindowMode = 'window';
+  const language = editor.dataset.language || 'json';
+  const { start, end } = getCodeEditorWindowRange(textarea, lineCount);
+  const errorInfo = textarea._codeErrorInfo || null;
+  const errorLine = errorInfo ? errorInfo.line : -1;
+  const errorSig = textarea._codeErrorSig || '';
+  const windowChanged = force
+    || textarea._codeWindowRenderValue !== value
+    || textarea._codeWindowErrorSig !== errorSig
+    || textarea._codeWindowStart !== start
+    || textarea._codeWindowEnd !== end;
+  if (!windowChanged) return;
+  const htmlLines = new Array(Math.max(0, end - start));
+  for (let idx = start; idx < end; idx++) {
+    const line = lines[idx];
+    if (idx !== errorLine) {
+      htmlLines[idx - start] = highlightCodeLine(line, language);
+    } else if (errorInfo.startCol >= line.length) {
+      htmlLines[idx - start] = highlightCodeLine(line, language) + '<span class="tok-error tok-error-eof">&nbsp;</span>';
+    } else {
+      htmlLines[idx - start] = highlightCodeLine(line, language, errorInfo.startCol, errorInfo.endCol);
+    }
+  }
+  codeEl.innerHTML = htmlLines.join('\n');
+  textarea._codeWindowRenderValue = value;
+  textarea._codeWindowErrorSig = errorSig;
+  textarea._codeWindowStart = start;
+  textarea._codeWindowEnd = end;
+}
+
+// ---------- 代码编辑框撤销历史 ----------
+const CODE_EDITOR_UNDO_LIMIT = 50;
+const CODE_EDITOR_UNDO_COALESCE_MS = 900;
+
+function updateCodeEditorUndoButton(editor) {
+  if (!editor) return;
+  const btn = editor.querySelector('.code-editor-btn[data-code-action="undo"]');
+  if (btn) btn.disabled = !(editor._undoStack && editor._undoStack.length > 0);
+}
+
+function pushCodeEditorUndoSnapshot(editor) {
+  const textarea = editor?.querySelector('textarea');
+  if (!textarea) return;
+  if (!editor._undoStack) editor._undoStack = [];
+  editor._undoStack.push({
+    value: textarea.value,
+    selectionStart: textarea.selectionStart,
+    selectionEnd: textarea.selectionEnd,
+    scrollTop: textarea.scrollTop,
+    scrollLeft: textarea.scrollLeft,
+    extraX: textarea._codeExtraX || 0
+  });
+  if (editor._undoStack.length > CODE_EDITOR_UNDO_LIMIT) editor._undoStack.shift();
+  updateCodeEditorUndoButton(editor);
+}
+
+// 程序化修改前记录一次撤销点
+function recordCodeEditorUndo(editor) {
+  if (!editor) return;
+  const textarea = editor.querySelector('textarea');
+  if (textarea && textarea._undoApplying) return;
+  pushCodeEditorUndoSnapshot(editor);
+  editor._undoLastGroup = '';
+  editor._undoLastTime = 0;
+}
+
+function resetCodeEditorUndo(editor) {
+  if (!editor) return;
+  editor._undoStack = [];
+  editor._undoLastGroup = '';
+  editor._undoLastTime = 0;
+  updateCodeEditorUndoButton(editor);
+}
+
+function resetCodeEditorHorizontalOffset(textarea) {
+  if (!textarea) return;
+  textarea._codeExtraX = 0;
+  textarea._codeAppliedExtraX = 0;
+  textarea.style.transform = '';
+  textarea.scrollLeft = 0;
+}
+
+function undoCodeEditor(editor) {
+  const textarea = editor?.querySelector('textarea');
+  const stack = editor?._undoStack;
+  if (!textarea || !stack || !stack.length) return false;
+  const snap = stack.pop();
+  editor._undoApplying = true;
+  editor._undoLastGroup = '';
+  editor._undoLastTime = 0;
+  hideCodeCompletion();
+  textarea.value = snap.value;
+  textarea._codeExtraX = snap.extraX || 0;
+  textarea._codeAppliedExtraX = NaN;
+  textarea.setSelectionRange(snap.selectionStart, snap.selectionEnd);
+  textarea.scrollTop = snap.scrollTop;
+  textarea.scrollLeft = snap.scrollLeft;
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  editor._undoApplying = false;
+  updateCodeEditorUndoButton(editor);
+  refreshCodeEditor(textarea);
+  textarea.focus({ preventScroll: true });
+  return true;
+}
+
 function syncCodeEditorScroll(textarea) {
   const editor = textarea.closest('.code-editor');
   if (!editor) return;
   const scrollTop = textarea.scrollTop;
-  const scrollLeft = textarea.scrollLeft;
+  const extraX = textarea._codeExtraX || 0;
+  const scrollLeft = textarea.scrollLeft + extraX;
+  if (textarea._codeAppliedExtraX !== extraX) {
+    textarea._codeAppliedExtraX = extraX;
+    textarea.style.transform = extraX > 0.5 ? `translateX(${-extraX}px)` : '';
+  }
   const codeEl = editor.querySelector('.code-editor-highlight code');
   const gutterInner = editor.querySelector('.code-editor-gutter-inner');
+  if (codeEl && textarea._codeWindowMode === 'window' && textarea._codeLines) {
+    const { start, end } = getCodeEditorWindowRange(textarea, textarea._codeLines.length);
+    if (start !== textarea._codeWindowStart || end !== textarea._codeWindowEnd) {
+      renderCodeEditorHighlightWindow(textarea, true);
+    }
+  }
   // 用 transform 同步高亮层与行号，避免 overflow:hidden 下 scrollTop 同步失效/滞后
-  if (codeEl) codeEl.style.transform = `translate(${-scrollLeft}px, ${-scrollTop}px)`;
+  if (codeEl) {
+    const startLine = textarea._codeWindowMode === 'window' ? (textarea._codeWindowStart || 0) : 0;
+    const yOffset = textarea._codeWindowMode === 'window' ? startLine * (textarea._codeLineHeight || 0) : 0;
+    codeEl.style.transform = `translate(${-scrollLeft}px, ${yOffset - scrollTop}px)`;
+  }
   if (gutterInner) gutterInner.style.transform = `translateY(${-scrollTop}px)`;
   editor.style.setProperty('--code-scroll-top', `${scrollTop}px`);
 }
@@ -2711,50 +3222,54 @@ function refreshCodeEditor(textarea) {
   const editor = textarea.closest('.code-editor');
   if (!editor) return;
   const value = textarea.value;
-  const lines = value ? value.split('\n') : [''];
-  const lineCount = lines.length;
   const language = editor.dataset.language || 'json';
-  const codeEl = editor.querySelector('.code-editor-highlight code');
-  const gutterEl = editor.querySelector('.code-editor-gutter-inner');
   const error = textarea._codeError || null;
-  let errorLine = -1;
-  let errorStartCol = -1;
-  let errorEndCol = -1;
-  if (error) {
-    const start = Math.max(0, Math.min(error.index, value.length));
-    const rawEnd = typeof error.end === 'number' ? error.end : start + 1;
-    const end = Math.max(start + 1, Math.min(rawEnd, value.length));
-    const pos = getLineColumnPosition(value, start);
-    errorLine = pos.line - 1;
-    errorStartCol = pos.column - 1;
-    const lineStartIndex = value.slice(0, start).lastIndexOf('\n') + 1;
-    const nextBreak = value.indexOf('\n', lineStartIndex);
-    const lineEndIndex = nextBreak === -1 ? value.length : nextBreak;
-    errorEndCol = Math.max(errorStartCol + 1, Math.min(end, lineEndIndex) - lineStartIndex);
-  }
-  editor.classList.toggle('has-error', !!error);
-  editor.style.setProperty('--error-line', String(errorLine >= 0 ? errorLine : 0));
-  const tooLarge = value.length > CODE_EDITOR_HIGHLIGHT_MAX_LEN || lineCount > CODE_EDITOR_HIGHLIGHT_MAX_LINES;
-  if (codeEl) {
-    if (!value) {
-      codeEl.textContent = '';
-    } else if (tooLarge) {
-      codeEl.textContent = value; // 超长内容退化为纯文本，避免输入卡顿
-    } else {
-      codeEl.innerHTML = lines.map((line, idx) => {
-        if (idx !== errorLine) return highlightCodeLine(line, language);
-        if (errorStartCol >= line.length) {
-          return highlightCodeLine(line, language) + '<span class="tok-error tok-error-eof">&nbsp;</span>';
-        }
-        return highlightCodeLine(line, language, errorStartCol, errorEndCol);
-      }).join('\n');
+  const errorSig = error ? `${error.index}:${typeof error.end === 'number' ? error.end : ''}` : '';
+  const renderChanged = editor._codeRenderValue !== value
+    || editor._codeRenderLanguage !== language
+    || editor._codeRenderErrorSig !== errorSig;
+  if (renderChanged) {
+    editor._codeRenderValue = value;
+    editor._codeRenderLanguage = language;
+    editor._codeRenderErrorSig = errorSig;
+    const valueChanged = textarea._codeLinesValue !== value;
+    if (valueChanged) {
+      textarea._codeLinesValue = value;
+      textarea._codeLines = value ? value.split('\n') : [''];
     }
-  }
-  if (gutterEl) {
-    let numbers = '';
-    for (let i = 1; i <= lineCount; i++) numbers += (i === 1 ? '' : '\n') + i;
-    gutterEl.textContent = numbers;
-    editor.style.setProperty('--code-gutter-digits', String(Math.max(2, String(lineCount).length)));
+    const lines = textarea._codeLines;
+    const lineCount = lines.length;
+    let errorInfo = null;
+    if (error) {
+      const start = Math.max(0, Math.min(error.index, value.length));
+      const rawEnd = typeof error.end === 'number' ? error.end : start + 1;
+      const end = Math.max(start + 1, Math.min(rawEnd, value.length));
+      const pos = getLineColumnPosition(value, start);
+      const errorLine = pos.line - 1;
+      const errorStartCol = pos.column - 1;
+      const lineStartIndex = start > 0 ? value.lastIndexOf('\n', start - 1) + 1 : 0;
+      const nextBreak = value.indexOf('\n', lineStartIndex);
+      const lineEndIndex = nextBreak === -1 ? value.length : nextBreak;
+      errorInfo = {
+        line: errorLine,
+        startCol: errorStartCol,
+        endCol: Math.max(errorStartCol + 1, Math.min(end, lineEndIndex) - lineStartIndex)
+      };
+    }
+    textarea._codeErrorInfo = errorInfo;
+    textarea._codeErrorSig = errorSig;
+    editor.classList.toggle('has-error', !!error);
+    editor.style.setProperty('--error-line', String(errorInfo ? errorInfo.line : 0));
+    if (valueChanged) {
+      const gutterEl = editor.querySelector('.code-editor-gutter-inner');
+      if (gutterEl) {
+        const gutterLines = new Array(lineCount);
+        for (let i = 0; i < lineCount; i++) gutterLines[i] = String(i + 1);
+        gutterEl.textContent = gutterLines.join('\n');
+      }
+      editor.style.setProperty('--code-gutter-digits', String(Math.max(2, String(lineCount).length)));
+    }
+    renderCodeEditorHighlightWindow(textarea, true);
   }
   syncCodeEditorScroll(textarea);
   updateCodeEditorActiveLine(textarea);
@@ -2774,17 +3289,47 @@ function createCodeEditorHorizontalScrollbar(editor, textarea) {
 
   let drag = null;
   let rafId = 0;
-  const update = () => {
+  const metrics = () => {
     const view = textarea.clientWidth;
-    const total = textarea.scrollWidth;
+    const total = Math.max(textarea.scrollWidth, view);
+    const nativeMax = Math.max(0, total - view);
+    // 横向溢出时额外增加半屏行程，让最长行的行尾可以滑到视口中间
+    const extraMax = nativeMax > 0 ? view / 2 : 0;
+    const maxOffset = nativeMax + extraMax;
+    return { view, total, nativeMax, extraMax, maxOffset, virtualTotal: view + maxOffset };
+  };
+  const applyOffset = (offset) => {
+    const { nativeMax, maxOffset } = metrics();
+    const clamped = Math.max(0, Math.min(offset, maxOffset));
+    const native = Math.min(clamped, nativeMax);
+    const extra = clamped - native;
+    textarea._codeExtraX = extra;
+    if (textarea.scrollLeft !== native) textarea.scrollLeft = native;
+    syncCodeEditorScroll(textarea);
+  };
+  const update = () => {
+    const { view, nativeMax, maxOffset, virtualTotal } = metrics();
+    let offset = textarea.scrollLeft + (textarea._codeExtraX || 0);
+    if (offset > maxOffset + 0.5) {
+      offset = maxOffset;
+      const native = Math.min(offset, nativeMax);
+      textarea._codeExtraX = offset - native;
+      if (textarea.scrollLeft !== native) textarea.scrollLeft = native;
+      syncCodeEditorScroll(textarea);
+    } else if ((textarea._codeExtraX || 0) > 0 && offset <= nativeMax + 0.5) {
+      // 滚动回原生范围后把额外偏移归还给原生 scrollLeft，使后续滚轮 / 拖动恢复自然
+      textarea._codeExtraX = 0;
+      if (Math.abs(textarea.scrollLeft - offset) > 0.5) textarea.scrollLeft = offset;
+      syncCodeEditorScroll(textarea);
+    }
     const trackW = Math.max(0, view - 16);
-    const scrollable = total > view + 1 && trackW > 40;
+    const scrollable = maxOffset > 1 && trackW > 40;
     track.classList.toggle('active', scrollable);
     if (!scrollable) return;
-    const thumbW = Math.max(36, Math.round(trackW * view / total));
+    const thumbW = Math.max(36, Math.round(trackW * view / virtualTotal));
     const maxTravel = Math.max(1, trackW - thumbW);
-    const maxScroll = Math.max(1, total - view);
-    const left = 8 + (textarea.scrollLeft / maxScroll) * maxTravel;
+    const clampedOffset = Math.max(0, Math.min(offset, maxOffset));
+    const left = 8 + (clampedOffset / maxOffset) * maxTravel;
     thumb.style.width = `${thumbW}px`;
     thumb.style.transform = `translateX(${left}px)`;
   };
@@ -2801,27 +3346,348 @@ function createCodeEditorHorizontalScrollbar(editor, textarea) {
   ro.observe(main);
   thumb.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    const { maxOffset } = metrics();
     const view = textarea.clientWidth;
-    const total = textarea.scrollWidth;
     const trackW = Math.max(0, view - 16);
     const thumbW = thumb.offsetWidth || 36;
     drag = {
       startX: e.clientX,
-      startScroll: textarea.scrollLeft,
+      startOffset: textarea.scrollLeft + (textarea._codeExtraX || 0),
       maxTravel: Math.max(1, trackW - thumbW),
-      maxScroll: Math.max(0, total - view)
+      maxOffset
     };
     thumb.setPointerCapture(e.pointerId);
   });
   thumb.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.startX;
-    textarea.scrollLeft = drag.startScroll + (dx / drag.maxTravel) * drag.maxScroll;
+    applyOffset(drag.startOffset + (dx / drag.maxTravel) * drag.maxOffset);
+    update();
   });
   const endDrag = () => { drag = null; };
   thumb.addEventListener('pointerup', endDrag);
   thumb.addEventListener('pointercancel', endDrag);
-  return update;
+  return schedule;
+}
+
+// ---------- JSON 代码补全提示：键名补全（含官方译名参考）与值补全 ----------
+const codeCompletion = {
+  popup: null,
+  textarea: null,
+  context: null,
+  items: [],
+  index: 0,
+  rafId: 0,
+  measureCtx: null
+};
+let completionKeysCache = null;
+let completionKeysEnRef = null;
+let completionKeysZhRef = null;
+
+function isCodeCompletionOpen() {
+  return !!(codeCompletion.textarea && codeCompletion.items.length);
+}
+
+function hideCodeCompletion() {
+  codeCompletion.textarea = null;
+  codeCompletion.context = null;
+  codeCompletion.items = [];
+  codeCompletion.index = 0;
+  if (codeCompletion.rafId) {
+    cancelAnimationFrame(codeCompletion.rafId);
+    codeCompletion.rafId = 0;
+  }
+  if (codeCompletion.popup) codeCompletion.popup.hidden = true;
+}
+
+function getCompletionKeys() {
+  if (completionKeysCache && completionKeysEnRef === officialEnUsData && completionKeysZhRef === officialZhCnData) {
+    return completionKeysCache;
+  }
+  const set = new Set();
+  for (const k in officialEnUsData) set.add(k);
+  for (const k in officialZhCnData) set.add(k);
+  completionKeysCache = Array.from(set).sort();
+  completionKeysEnRef = officialEnUsData;
+  completionKeysZhRef = officialZhCnData;
+  return completionKeysCache;
+}
+
+function findJsonStringClose(text, from) {
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\') { i++; continue; }
+    if (ch === '"') return i;
+    if (ch === '\n' || ch === '\r') return -1;
+  }
+  return -1;
+}
+
+function unescapeJsonKeyRaw(raw) {
+  try { return JSON.parse(raw); } catch { return raw.slice(1, -1); }
+}
+
+function getJsonCompletionContext(textarea) {
+  const text = textarea.value;
+  const caret = textarea.selectionStart;
+  if (caret !== textarea.selectionEnd) return null;
+  const lineStart = caret > 0 ? text.lastIndexOf('\n', caret - 1) + 1 : 0;
+  const lineText = text.slice(lineStart, caret);
+  if (!lineText) return null;
+  const lineTokens = tokenizeJsonCode(lineText).tokens;
+  const lastTok = lineTokens[lineTokens.length - 1];
+  if (!lastTok || lastTok.type !== 'string' || lastTok.closed || lastTok.end !== lineText.length) return null;
+  const quoteStart = lineStart + lastTok.start;
+  const prefix = text.slice(quoteStart + 1, caret);
+  let p = quoteStart - 1;
+  while (p >= 0 && (text.charCodeAt(p) === 32 || text.charCodeAt(p) === 9 || text.charCodeAt(p) === 10 || text.charCodeAt(p) === 13)) p--;
+  const inValue = p >= 0 && text[p] === ':';
+  let keyName = '';
+  if (inValue) {
+    if (lineTokens.length >= 3) {
+      const colonTok = lineTokens[lineTokens.length - 2];
+      const keyTok = lineTokens[lineTokens.length - 3];
+      if (colonTok.type === ':' && keyTok.type === 'string') keyName = unescapeJsonKeyRaw(keyTok.value);
+    }
+    if (!keyName) {
+      const beforeLine = text.slice(0, lineStart).replace(/\s+$/, '');
+      const m = /"((?:\\.|[^"\\])*)"\s*:$/.exec(beforeLine);
+      if (m) keyName = unescapeJsonKeyRaw(`"${m[1]}"`);
+    }
+  }
+  return { quoteStart, prefix, inValue, keyName, text, caret };
+}
+
+function collectCodeCompletionItems(context) {
+  const items = [];
+  if (!context.inValue) {
+    const keys = getCompletionKeys();
+    if (!keys.length) return items;
+    const q = context.prefix.toLowerCase();
+    const starts = [];
+    const contains = [];
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const lower = key.toLowerCase();
+      if (q && !lower.startsWith(q)) {
+        if (contains.length < 8 && lower.includes(q)) contains.push(key);
+        continue;
+      }
+      starts.push(key);
+      if (starts.length >= 8) break;
+    }
+    const chosen = starts.length >= 8
+      ? starts
+      : starts.concat(contains.filter(k => !starts.includes(k)).slice(0, 8 - starts.length));
+    for (const key of chosen) {
+      const zh = officialZhCnData && typeof officialZhCnData[key] === 'string' ? officialZhCnData[key] : '';
+      items.push({ label: key, hint: zh, value: key, kind: 'key' });
+    }
+  } else if (context.keyName) {
+    const zh = officialZhCnData && typeof officialZhCnData[context.keyName] === 'string' ? officialZhCnData[context.keyName] : '';
+    const en = officialEnUsData && typeof officialEnUsData[context.keyName] === 'string' ? officialEnUsData[context.keyName] : '';
+    const q = context.prefix.toLowerCase();
+    const pushValue = (value, hint) => {
+      if (!value || value === context.prefix) return;
+      if (q && !value.toLowerCase().startsWith(q)) return;
+      items.push({ label: value, hint, value, kind: 'value' });
+    };
+    pushValue(zh, '官方译名');
+    if (en && en !== zh) pushValue(en, '英文原文');
+  }
+  return items.slice(0, 8);
+}
+
+function buildCodeCompletionPending(context, item) {
+  const text = context.text;
+  const quoteStart = context.quoteStart;
+  const quoteEnd = findJsonStringClose(text, context.caret);
+  if (item.kind === 'key') {
+    const key = item.value;
+    if (quoteEnd >= 0) {
+      const rest = text.slice(quoteEnd + 1);
+      const nextMatch = /\S/.exec(rest);
+      if (nextMatch && nextMatch[0] === ':') {
+        return { start: quoteStart + 1, end: quoteEnd, text: key, caret: quoteStart + 1 + key.length + 1 };
+      }
+      return { start: quoteStart + 1, end: quoteEnd + 1, text: `${key}": ""`, caret: quoteStart + 1 + key.length + 4 };
+    }
+    const lineEnd = text.indexOf('\n', context.caret);
+    const end = lineEnd === -1 ? text.length : lineEnd;
+    return { start: quoteStart + 1, end, text: `${key}": ""`, caret: quoteStart + 1 + key.length + 4 };
+  }
+  const escaped = item.value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r');
+  if (quoteEnd >= 0) {
+    return { start: quoteStart + 1, end: quoteEnd, text: escaped, caret: quoteStart + 1 + escaped.length + 1 };
+  }
+  const lineEnd = text.indexOf('\n', context.caret);
+  const end = lineEnd === -1 ? text.length : lineEnd;
+  return { start: quoteStart + 1, end, text: escaped + '"', caret: quoteStart + 1 + escaped.length + 1 };
+}
+
+function ensureCodeCompletionPopup() {
+  if (codeCompletion.popup) return codeCompletion.popup;
+  const popup = document.createElement('div');
+  popup.className = 'code-complete px-box';
+  popup.setAttribute('role', 'listbox');
+  popup.hidden = true;
+  popup.addEventListener('pointerdown', (e) => e.preventDefault());
+  popup.addEventListener('mousedown', (e) => e.preventDefault());
+  popup.addEventListener('click', (e) => {
+    const itemEl = e.target.closest('.code-complete-item');
+    if (!itemEl) return;
+    const idx = Number(itemEl.dataset.index);
+    if (Number.isInteger(idx)) acceptCodeCompletion(idx);
+  });
+  document.body.appendChild(popup);
+  codeCompletion.popup = popup;
+  return popup;
+}
+
+function renderCodeCompletion() {
+  const popup = codeCompletion.popup;
+  if (!popup) return;
+  popup.innerHTML = codeCompletion.items.map((item, i) =>
+    `<div class="code-complete-item${i === codeCompletion.index ? ' is-active' : ''}" role="option" aria-selected="${i === codeCompletion.index}" data-index="${i}">`
+    + `<span class="code-complete-label">${escapeHtml(item.label)}</span>`
+    + (item.hint ? `<span class="code-complete-hint">${escapeHtml(item.hint)}</span>` : '')
+    + '</div>'
+  ).join('');
+}
+
+function positionCodeCompletion() {
+  const popup = codeCompletion.popup;
+  const textarea = codeCompletion.textarea;
+  if (!popup || !textarea) return;
+  const rect = textarea.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) { hideCodeCompletion(); return; }
+  const style = getComputedStyle(textarea);
+  if (!codeCompletion.measureCtx) codeCompletion.measureCtx = document.createElement('canvas').getContext('2d');
+  const ctx = codeCompletion.measureCtx;
+  if (ctx) ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const text = textarea.value;
+  const caret = textarea.selectionStart;
+  let lineIndex = 0;
+  let lineStart = 0;
+  for (let i = 0; i < caret; i++) {
+    if (text.charCodeAt(i) === 10) { lineIndex++; lineStart = i + 1; }
+  }
+  const lineText = text.slice(lineStart, caret).replace(/\t/g, '  ');
+  const lineHeight = parseFloat(style.lineHeight) || Math.round(parseFloat(style.fontSize) * 1.55);
+  const padLeft = parseFloat(style.paddingLeft) || 0;
+  const padTop = parseFloat(style.paddingTop) || 0;
+  const caretWidth = ctx ? ctx.measureText(lineText).width : lineText.length * parseFloat(style.fontSize) * 0.6;
+  const x = rect.left + padLeft + caretWidth - textarea.scrollLeft;
+  const y = rect.top + padTop + lineIndex * lineHeight - textarea.scrollTop + lineHeight + 2;
+  popup.style.maxWidth = Math.max(160, Math.min(420, window.innerWidth - 16)) + 'px';
+  popup.style.left = '0px';
+  popup.style.top = '0px';
+  const pw = popup.offsetWidth;
+  const ph = popup.offsetHeight;
+  let left = x;
+  if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+  if (left < 8) left = 8;
+  let top = y;
+  if (top + ph > window.innerHeight - 8) top = y - lineHeight - ph - 4;
+  if (top < 8) top = 8;
+  if (top + ph > window.innerHeight - 8) top = Math.max(8, window.innerHeight - ph - 8);
+  popup.style.left = Math.round(left) + 'px';
+  popup.style.top = Math.round(top) + 'px';
+}
+
+function updateCodeCompletion(textarea) {
+  if (!textarea || document.activeElement !== textarea || !textarea.isConnected) {
+    hideCodeCompletion();
+    return;
+  }
+  const context = getJsonCompletionContext(textarea);
+  if (!context) {
+    hideCodeCompletion();
+    return;
+  }
+  const items = collectCodeCompletionItems(context);
+  if (!items.length) {
+    hideCodeCompletion();
+    return;
+  }
+  codeCompletion.textarea = textarea;
+  codeCompletion.context = context;
+  codeCompletion.items = items;
+  codeCompletion.index = 0;
+  const popup = ensureCodeCompletionPopup();
+  renderCodeCompletion();
+  popup.hidden = false;
+  positionCodeCompletion();
+}
+
+function scheduleCodeCompletion(textarea) {
+  if (codeCompletion.rafId) cancelAnimationFrame(codeCompletion.rafId);
+  codeCompletion.rafId = requestAnimationFrame(() => {
+    codeCompletion.rafId = 0;
+    updateCodeCompletion(textarea);
+  });
+}
+
+function acceptCodeCompletion(index = codeCompletion.index) {
+  const textarea = codeCompletion.textarea;
+  const context = codeCompletion.context;
+  const item = codeCompletion.items[index];
+  if (!textarea || !context || !item) return;
+  const pending = buildCodeCompletionPending(context, item);
+  hideCodeCompletion();
+  recordCodeEditorUndo(textarea.closest('.code-editor'));
+  textarea.focus();
+  textarea.setRangeText(pending.text, pending.start, pending.end, 'end');
+  textarea.setSelectionRange(pending.caret, pending.caret);
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function setupCodeCompletion(textarea) {
+  textarea.addEventListener('input', (e) => {
+    if (textarea._undoApplying) return;
+    if (e.isComposing) { hideCodeCompletion(); return; }
+    scheduleCodeCompletion(textarea);
+  });
+  textarea.addEventListener('compositionstart', hideCodeCompletion);
+  textarea.addEventListener('compositionend', () => scheduleCodeCompletion(textarea));
+  textarea.addEventListener('keydown', (e) => {
+    if (codeCompletion.textarea !== textarea || !codeCompletion.items.length) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const len = codeCompletion.items.length;
+      codeCompletion.index = (codeCompletion.index + (e.key === 'ArrowDown' ? 1 : -1) + len) % len;
+      renderCodeCompletion();
+      positionCodeCompletion();
+    } else if (e.key === 'Tab' || (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      acceptCodeCompletion();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      hideCodeCompletion();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End' || e.key === 'PageUp' || e.key === 'PageDown') {
+      hideCodeCompletion();
+    }
+  });
+  textarea.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement !== textarea && codeCompletion.textarea === textarea) hideCodeCompletion();
+    }, 0);
+  });
+  textarea.addEventListener('scroll', () => {
+    if (codeCompletion.textarea === textarea) hideCodeCompletion();
+  }, { passive: true });
+  textarea.addEventListener('click', () => scheduleCodeCompletion(textarea));
+  window.addEventListener('resize', () => {
+    if (codeCompletion.textarea) hideCodeCompletion();
+  });
 }
 
 function initCodeEditor(editor) {
@@ -2836,10 +3702,10 @@ function initCodeEditor(editor) {
     [editor.querySelector('.code-editor-highlight code'), editor.querySelector('.code-editor-gutter-inner')].filter(Boolean),
     120
   );
-  const updateHorizontalScrollbar = createCodeEditorHorizontalScrollbar(editor, textarea);
+  const scheduleHorizontalScrollbar = createCodeEditorHorizontalScrollbar(editor, textarea);
   textarea._codeScrollbarsUpdate = () => {
     verticalScrollbar?.schedule();
-    updateHorizontalScrollbar();
+    scheduleHorizontalScrollbar();
   };
   let rafId = 0;
   const scheduleRefresh = () => {
@@ -2872,6 +3738,36 @@ function initCodeEditor(editor) {
     if (!syncRafId) syncRafId = requestAnimationFrame(syncLoop);
   };
   textarea.addEventListener('input', scheduleRefresh);
+  textarea.addEventListener('beforeinput', (e) => {
+    if (editor._undoApplying) return;
+    const type = e.inputType || '';
+    if (type === 'historyUndo') {
+      e.preventDefault();
+      undoCodeEditor(editor);
+      return;
+    }
+    if (type === 'historyRedo') {
+      e.preventDefault();
+      return;
+    }
+    const now = performance.now();
+    const typing = /^insert(Text|CompositionText|LineBreak|Paragraph)$|^delete(Content|Word|SoftLine)/.test(type);
+    if (typing && editor._undoLastGroup === 'type' && now - editor._undoLastTime < CODE_EDITOR_UNDO_COALESCE_MS) {
+      editor._undoLastTime = now;
+      return;
+    }
+    pushCodeEditorUndoSnapshot(editor);
+    editor._undoLastGroup = typing ? 'type' : '';
+    editor._undoLastTime = now;
+  });
+  textarea.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      e.stopPropagation();
+      undoCodeEditor(editor);
+    }
+  });
   textarea.addEventListener('scroll', () => {
     lastScrollTop = textarea.scrollTop;
     lastScrollLeft = textarea.scrollLeft;
@@ -2883,6 +3779,20 @@ function initCodeEditor(editor) {
   ['keyup', 'mouseup', 'click', 'focus', 'select'].forEach(ev => {
     textarea.addEventListener(ev, () => updateCodeEditorActiveLine(textarea));
   });
+  // 视口尺寸变化（弹窗显示 / 全屏切换）时重新渲染当前可见行的高亮
+  let windowRafId = 0;
+  textarea._codeWindowUpdate = () => {
+    if (windowRafId) return;
+    windowRafId = requestAnimationFrame(() => {
+      windowRafId = 0;
+      renderCodeEditorHighlightWindow(textarea, true);
+      syncCodeEditorScroll(textarea);
+    });
+  };
+  const windowResizeObserver = new ResizeObserver(() => textarea._codeWindowUpdate());
+  windowResizeObserver.observe(textarea);
+  resetCodeEditorUndo(editor);
+  setupCodeCompletion(textarea);
   refreshCodeEditor(textarea);
 }
 
@@ -2891,6 +3801,85 @@ function initCodeEditors(root = document) {
   root.querySelectorAll?.('[data-code-editor]').forEach(initCodeEditor);
 }
 initCodeEditors();
+
+// 代码编辑框全屏：临时把编辑器挂到 body 下铺满视口，避免被弹窗的 filter 限制定位
+let fullscreenCodeEditor = null;
+let fullscreenCodePlaceholder = null;
+let fullscreenCodeStatus = null;
+
+function exitCodeEditorFullscreen() {
+  if (!fullscreenCodeEditor) return;
+  hideCodeCompletion();
+  const editor = fullscreenCodeEditor;
+  const placeholder = fullscreenCodePlaceholder;
+  const status = fullscreenCodeStatus;
+  fullscreenCodeEditor = null;
+  fullscreenCodePlaceholder = null;
+  fullscreenCodeStatus = null;
+  if (status && status.parent) {
+    status.parent.insertBefore(status.el, status.next && status.next.parentNode === status.parent ? status.next : null);
+  }
+  editor.classList.remove('is-fullscreen');
+  const toggleBtn = editor.querySelector('.code-editor-btn[data-code-action="fullscreen"]');
+  if (toggleBtn) {
+    toggleBtn.textContent = '全屏';
+    toggleBtn.setAttribute('aria-pressed', 'false');
+  }
+  if (placeholder && placeholder.parentNode) {
+    placeholder.parentNode.insertBefore(editor, placeholder);
+    placeholder.remove();
+  }
+  document.documentElement.classList.remove('code-fullscreen-open');
+  requestAnimationFrame(() => editor.querySelector('textarea')?._codeScrollbarsUpdate?.());
+}
+
+function toggleCodeEditorFullscreen(editor) {
+  if (!editor) return;
+  if (fullscreenCodeEditor === editor) {
+    exitCodeEditorFullscreen();
+    editor.querySelector('.code-editor-btn[data-code-action="fullscreen"]')?.focus?.();
+    return;
+  }
+  if (fullscreenCodeEditor) exitCodeEditorFullscreen();
+  const placeholder = document.createComment('code-editor-fullscreen');
+  editor.parentNode.insertBefore(placeholder, editor);
+  fullscreenCodeEditor = editor;
+  fullscreenCodePlaceholder = placeholder;
+  editor.classList.add('is-fullscreen');
+  // 状态栏（错误提示 / 格式正确提示）一并带入全屏编辑器底部，退出时归还原位
+  const fileView = editor.closest('.file-view');
+  const statusEl = fileView?.querySelector(':scope > .file-view-status');
+  if (statusEl) {
+    fullscreenCodeStatus = { el: statusEl, parent: statusEl.parentNode, next: statusEl.nextSibling };
+    editor.appendChild(statusEl);
+  }
+  document.body.appendChild(editor);
+  document.documentElement.classList.add('code-fullscreen-open');
+  const toggleBtn = editor.querySelector('.code-editor-btn[data-code-action="fullscreen"]');
+  if (toggleBtn) {
+    toggleBtn.textContent = '退出全屏';
+    toggleBtn.setAttribute('aria-pressed', 'true');
+  }
+  const textarea = editor.querySelector('textarea');
+  textarea?.focus({ preventScroll: true });
+  requestAnimationFrame(() => textarea?._codeScrollbarsUpdate?.());
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !fullscreenCodeEditor || e.isComposing) return;
+  if (isCodeCompletionOpen()) {
+    e.preventDefault();
+    e.stopPropagation();
+    hideCodeCompletion();
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  const editor = fullscreenCodeEditor;
+  exitCodeEditorFullscreen();
+  editor.querySelector('.code-editor-btn[data-code-action="fullscreen"]')?.focus?.();
+}, true);
+
 if (document.body) {
   new MutationObserver((mutations) => {
     for (const mutation of mutations) {
@@ -2912,6 +3901,7 @@ document.addEventListener('keydown', (e) => {
   if (!textarea || e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Tab' && !e.shiftKey) {
     e.preventDefault();
+    recordCodeEditorUndo(textarea.closest('.code-editor'));
     textarea.setRangeText('  ', textarea.selectionStart, textarea.selectionEnd, 'end');
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -2926,6 +3916,7 @@ document.addEventListener('keydown', (e) => {
     const trimmed = currentLine.replace(/[ \t]+$/, '');
     const nextIndent = /[{[]$/.test(trimmed) ? indent + '  ' : indent;
     e.preventDefault();
+    recordCodeEditorUndo(textarea.closest('.code-editor'));
     textarea.setRangeText('\n' + nextIndent, start, end, 'end');
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -2958,9 +3949,13 @@ document.addEventListener('click', (e) => {
   const textarea = editor?.querySelector('textarea');
   if (!textarea) return;
   const action = btn.dataset.codeAction;
-  if (action === 'clear') {
+  if (action === 'undo') {
+    undoCodeEditor(editor);
+  } else if (action === 'clear') {
     if (textarea.value) {
+      recordCodeEditorUndo(editor);
       textarea.value = '';
+      resetCodeEditorHorizontalOffset(textarea);
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     }
     textarea.focus();
@@ -2972,10 +3967,14 @@ document.addEventListener('click', (e) => {
   } else if (action === 'unicode') {
     const decoded = decodeUnicodeInJsonCode(textarea.value);
     if (decoded === textarea.value) { showToast('没有可解码的 Unicode 转义', 'info'); return; }
+    recordCodeEditorUndo(editor);
     textarea.value = decoded;
+    resetCodeEditorHorizontalOffset(textarea);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   } else if (action === 'format') {
     textarea.dispatchEvent(new CustomEvent('code-editor-format', { bubbles: true }));
+  } else if (action === 'fullscreen') {
+    toggleCodeEditorFullscreen(editor);
   }
 });
 
@@ -3025,6 +4024,7 @@ if (fileBtn && fileModal && fileList) {
   let uploadState = null; // { filename, size, candidates, selected, data }
   let uploadToken = 0;    // 防止异步解析结果覆盖后选文件
   let pasteValidateTimer = 0;
+  let pasteFormatting = false;
   let editingFileId = null;
   let editingCandidateIdx = null;
 
@@ -3137,6 +4137,8 @@ if (fileBtn && fileModal && fileList) {
   }
 
   function showFileView(view) {
+    hideCodeCompletion();
+    if (view !== 'paste') exitCodeEditorFullscreen();
     mainView.hidden = view !== 'main';
     uploadView.hidden = view !== 'upload';
     pasteView.hidden = view !== 'paste';
@@ -3165,9 +4167,9 @@ if (fileBtn && fileModal && fileList) {
     showFileView('main');
     fileModal.hidden = false;
   });
-  fileModal.addEventListener('click', (e) => { if (e.target === fileModal) applyFileSelection(); });
+  fileModal.addEventListener('click', (e) => { if (e.target === fileModal) closeFileModal(); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !fileModal.hidden) applyFileSelection();
+    if (e.key === 'Escape' && !fileModal.hidden) closeFileModal();
   });
   fileList.addEventListener('click', (e) => {
     const actionBtn = e.target.closest('.file-action-btn');
@@ -3293,9 +4295,14 @@ if (fileBtn && fileModal && fileList) {
       card.setAttribute('role', 'button');
       card.tabIndex = 0;
       card.setAttribute('aria-pressed', String(selected));
+      const pathParts = cand.path.split('/');
+      const fileName = pathParts.pop() || cand.path;
+      const location = pathParts.join('/');
+      const count = Object.keys(cand.data).length;
+      const metaText = `${count} 条${location ? ` · ${location}` : ''}`;
       card.innerHTML = `<div class="file-candidate-info">`
-        + `<span class="file-candidate-path" data-tip="${escapeHtml(cand.path)}">${escapeHtml(cand.path)}</span>`
-        + `<span class="file-candidate-meta">${Object.keys(cand.data).length} 条</span>`
+        + `<span class="file-candidate-path" data-tip="${escapeHtml(cand.path)}">${escapeHtml(fileName)}</span>`
+        + `<span class="file-candidate-meta" data-tip="${escapeHtml(cand.path)}">${escapeHtml(metaText)}</span>`
         + '</div>'
         + `<button type="button" class="file-candidate-edit file-action-btn" data-candidate-edit="${idx}" data-tip="编辑" aria-label="编辑">${pencilIcon}</button>`;
       card.addEventListener('click', (e) => {
@@ -3331,9 +4338,10 @@ if (fileBtn && fileModal && fileList) {
       text = JSON.stringify(cand.data, null, 2);
     }
     pasteCode.value = text;
+    resetCodeEditorHorizontalOffset(pasteCode);
     pasteCode.setSelectionRange(0, 0);
     pasteCode.scrollTop = 0;
-    pasteCode.scrollLeft = 0;
+    resetCodeEditorUndo(pasteCode.closest('.code-editor'));
     setPasteStatus('');
     setCodeEditorError(pasteCode, null);
     showFileView('paste');
@@ -3494,7 +4502,7 @@ if (fileBtn && fileModal && fileList) {
         const firstTok = analysis.tokens[0];
         const index = firstTok ? firstTok.start : 0;
         const end = firstTok ? firstTok.end : Math.min(text.length, 1);
-        errors = [{ index, end, message: 'JSON 需为键值均为字符串的对象' }];
+        errors = [{ index, end, message: 'JSON 顶层需为对象，且所有值都必须是字符串' }];
         data = null;
       }
     }
@@ -3510,7 +4518,9 @@ if (fileBtn && fileModal && fileList) {
     const firstError = result.errors[0];
     if (firstError) {
       const pos = getLineColumnPosition(pasteCode.value, firstError.index);
-      setPasteStatus(`第 ${pos.line} 行 ${pos.column} 列：${firstError.message}`, false);
+      const total = result.errors.length;
+      const more = total > 1 ? `，共 ${total} 处问题，已标出第一处` : '';
+      setPasteStatus(`第 ${pos.line} 行 ${pos.column} 列：${firstError.message}${more}`, false);
       setCodeEditorError(pasteCode, firstError);
       return;
     }
@@ -3523,19 +4533,35 @@ if (fileBtn && fileModal && fileList) {
   }
 
   function formatPasteJson() {
+    if (pasteFormatting) return;
     if (!pasteCode.value.trim()) {
       setPasteStatus('请输入 JSON 内容', false);
       setCodeEditorError(pasteCode, null);
       pasteCode.focus();
       return;
     }
-    // 容错整理：保留原始字符串转义（不自动解码 Unicode），存在语法错误时也尽量整理
-    pasteCode.value = formatJsonCode(pasteCode.value);
-    pasteCode.setSelectionRange(0, 0);
-    pasteCode.scrollTop = 0;
-    pasteCode.scrollLeft = 0;
-    refreshPasteValidation();
-    pasteCode.focus();
+    // 先让「正在整理」提示完成渲染，再在下一帧执行整理，避免大 JSON 阻塞点击反馈
+    pasteFormatting = true;
+    const source = pasteCode.value;
+    setPasteStatus('正在整理格式…', true);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        pasteFormatting = false;
+        if (pasteCode.value !== source) {
+          refreshPasteValidation();
+          return;
+        }
+        // 容错整理：保留原始字符串转义（不自动解码 Unicode），存在语法错误时也尽量整理
+        const formatted = formatJsonCode(source);
+        if (formatted !== source) recordCodeEditorUndo(pasteCode.closest('.code-editor'));
+        pasteCode.value = formatted;
+        resetCodeEditorHorizontalOffset(pasteCode);
+        pasteCode.setSelectionRange(0, 0);
+        pasteCode.scrollTop = 0;
+        refreshPasteValidation();
+        pasteCode.focus();
+      }, 0);
+    });
   }
 
   pasteBtn.addEventListener('click', () => {
@@ -3544,6 +4570,8 @@ if (fileBtn && fileModal && fileList) {
     clearTimeout(pasteValidateTimer);
     pasteName.value = '';
     pasteCode.value = '';
+    resetCodeEditorHorizontalOffset(pasteCode);
+    resetCodeEditorUndo(pasteCode.closest('.code-editor'));
     setPasteStatus('');
     setCodeEditorError(pasteCode, null);
     showFileView('paste');
@@ -3643,9 +4671,10 @@ if (fileBtn && fileModal && fileList) {
       text = '{}';
     }
     pasteCode.value = text;
+    resetCodeEditorHorizontalOffset(pasteCode);
     pasteCode.setSelectionRange(0, 0);
     pasteCode.scrollTop = 0;
-    pasteCode.scrollLeft = 0;
+    resetCodeEditorUndo(pasteCode.closest('.code-editor'));
     setPasteStatus('');
     setCodeEditorError(pasteCode, null);
     showFileView('paste');
