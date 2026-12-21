@@ -2034,7 +2034,8 @@ scrollbarResizeObserver.observe(document.body);
 window.addEventListener('resize', () => requestAnimationFrame(updateListScrollbar));
 
 // 通用内部滚动容器自制滚动条：覆盖在容器右侧，不占布局宽度
-function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extraClass = '') {
+// getRectEl 可选：定位基准元素（例如输入框横向偏移时会 transform，需改用未偏移的外层容器定位）
+function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extraClass = '', getRectEl = getScrollEl) {
   const track = document.createElement('div');
   track.className = 'list-scrollbar overlay-scrollbar' + (extraClass ? ' ' + extraClass : '');
   track.setAttribute('aria-hidden', 'true');
@@ -2050,7 +2051,8 @@ function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extr
   function update() {
     const el = getScrollEl();
     if (!el) { track.classList.remove('active'); return; }
-    const rect = el.getBoundingClientRect();
+    const rectEl = getRectEl();
+    const rect = (rectEl || el).getBoundingClientRect();
     const view = el.clientHeight;
     const total = el.scrollHeight;
     el.classList.toggle('is-scrollable', total > view + 4);
@@ -3340,12 +3342,119 @@ function createCodeEditorHorizontalScrollbar(editor, textarea) {
       update();
     });
   };
+  // 触摸屏横向滑动：接管横向手势进入额外半屏行程，纵向仍交给浏览器原生滚动
+  let touchPan = null;
+  let flingRaf = 0;
+  const cancelFling = () => {
+    if (flingRaf) {
+      cancelAnimationFrame(flingRaf);
+      flingRaf = 0;
+    }
+  };
+  const startFling = (velocity) => {
+    if (Math.abs(velocity) < 0.03) return;
+    let v = velocity;
+    let lastTime = 0;
+    const step = (now) => {
+      flingRaf = 0;
+      if (!textarea.isConnected) return;
+      const dt = lastTime ? Math.min(32, now - lastTime) : 16;
+      lastTime = now;
+      const { maxOffset } = metrics();
+      const current = textarea.scrollLeft + (textarea._codeExtraX || 0);
+      const next = current + v * dt;
+      v *= Math.pow(0.9955, dt);
+      applyOffset(next);
+      schedule();
+      if (next <= 0 || next >= maxOffset) return;
+      if (Math.abs(v) < 0.02) return;
+      flingRaf = requestAnimationFrame(step);
+    };
+    flingRaf = requestAnimationFrame(step);
+  };
+  // 监听挂在整个编辑区：额外偏移时输入框会左移，右侧空白区域也需响应横向滑动
+  main.addEventListener('touchstart', (e) => {
+    cancelFling();
+    if (e.touches.length !== 1 || (e.target instanceof Element && e.target.closest('.code-editor-hscroll'))) {
+      touchPan = null;
+      return;
+    }
+    const { maxOffset } = metrics();
+    if (maxOffset <= 1) { touchPan = null; return; }
+    const touch = e.touches[0];
+    const offset = textarea.scrollLeft + (textarea._codeExtraX || 0);
+    touchPan = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startOffset: offset,
+      startTop: textarea.scrollTop,
+      lastOffset: offset,
+      lastTime: performance.now(),
+      velocity: 0,
+      axis: '',
+      fromTextarea: e.target === textarea
+    };
+  }, { passive: true });
+  main.addEventListener('touchmove', (e) => {
+    if (!touchPan) return;
+    if (e.touches.length !== 1) { touchPan = null; return; }
+    const touch = e.touches[0];
+    const deltaX = touchPan.startX - touch.clientX;
+    const deltaY = touchPan.startY - touch.clientY;
+    if (!touchPan.axis) {
+      if (Math.abs(deltaX) < 6 && Math.abs(deltaY) < 6) return;
+      touchPan.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'x' : 'y';
+      if (touchPan.axis === 'y') {
+        // 输入框内纵向滚动交给浏览器原生处理；输入框外空白区域手动同步纵向滚动
+        if (touchPan.fromTextarea) { touchPan = null; return; }
+        touchPan.startY = touch.clientY;
+        touchPan.startTop = textarea.scrollTop;
+      } else {
+        // 锁定横向后重置起点，避免超过判定阈值时的初始跳动
+        touchPan.startX = touch.clientX;
+        touchPan.startOffset = textarea.scrollLeft + (textarea._codeExtraX || 0);
+        touchPan.lastOffset = touchPan.startOffset;
+        touchPan.lastTime = performance.now();
+      }
+    }
+    if (touchPan.axis === 'y') {
+      if (e.cancelable) e.preventDefault();
+      textarea.scrollTop = touchPan.startTop + (touchPan.startY - touch.clientY);
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    const { maxOffset } = metrics();
+    const raw = touchPan.startOffset + (touchPan.startX - touch.clientX);
+    const offset = Math.max(0, Math.min(raw, maxOffset));
+    applyOffset(offset);
+    schedule();
+    const now = performance.now();
+    const dt = now - touchPan.lastTime;
+    if (dt >= 4) {
+      const v = (offset - touchPan.lastOffset) / dt;
+      touchPan.velocity = touchPan.velocity * 0.5 + v * 0.5;
+      touchPan.lastOffset = offset;
+      touchPan.lastTime = now;
+    }
+  }, { passive: false });
+  const endTouchPan = (e) => {
+    if (!touchPan) return;
+    const pan = touchPan;
+    touchPan = null;
+    if (pan.axis === 'x' && e.type === 'touchend' && performance.now() - pan.lastTime < 80) {
+      startFling(pan.velocity);
+    }
+  };
+  main.addEventListener('touchend', endTouchPan, { passive: true });
+  main.addEventListener('touchcancel', endTouchPan, { passive: true });
+  main.addEventListener('wheel', cancelFling, { passive: true });
   textarea.addEventListener('scroll', schedule, { passive: true });
   const ro = new ResizeObserver(schedule);
   ro.observe(textarea);
   ro.observe(main);
   thumb.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    cancelFling();
     const { maxOffset } = metrics();
     const view = textarea.clientWidth;
     const trackW = Math.max(0, view - 16);
@@ -3700,7 +3809,9 @@ function initCodeEditor(editor) {
     () => textarea,
     [textarea],
     [editor.querySelector('.code-editor-highlight code'), editor.querySelector('.code-editor-gutter-inner')].filter(Boolean),
-    120
+    120,
+    '',
+    () => editor.querySelector('.code-editor-main') || textarea
   );
   const scheduleHorizontalScrollbar = createCodeEditorHorizontalScrollbar(editor, textarea);
   textarea._codeScrollbarsUpdate = () => {
@@ -3822,8 +3933,9 @@ function exitCodeEditorFullscreen() {
   editor.classList.remove('is-fullscreen');
   const toggleBtn = editor.querySelector('.code-editor-btn[data-code-action="fullscreen"]');
   if (toggleBtn) {
-    toggleBtn.textContent = '全屏';
     toggleBtn.setAttribute('aria-pressed', 'false');
+    toggleBtn.setAttribute('aria-label', '全屏');
+    toggleBtn.dataset.tip = '全屏';
   }
   if (placeholder && placeholder.parentNode) {
     placeholder.parentNode.insertBefore(editor, placeholder);
@@ -3857,8 +3969,9 @@ function toggleCodeEditorFullscreen(editor) {
   document.documentElement.classList.add('code-fullscreen-open');
   const toggleBtn = editor.querySelector('.code-editor-btn[data-code-action="fullscreen"]');
   if (toggleBtn) {
-    toggleBtn.textContent = '退出全屏';
     toggleBtn.setAttribute('aria-pressed', 'true');
+    toggleBtn.setAttribute('aria-label', '退出全屏');
+    toggleBtn.dataset.tip = '退出全屏';
   }
   const textarea = editor.querySelector('textarea');
   textarea?.focus({ preventScroll: true });
@@ -4047,6 +4160,7 @@ if (fileBtn && fileModal && fileList) {
     const icons = {
       delete: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
       edit: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4zM14 6l3 3"/></svg>',
+      copy: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg>',
       up: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
       down: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M6 13l6 6 6-6"/></svg>'
     };
@@ -4071,6 +4185,7 @@ if (fileBtn && fileModal && fileList) {
         + '<div class="file-actions">'
         + (isBuiltin ? '' : `<button type="button" class="file-action-btn" data-action="delete" data-tip="删除" aria-label="删除">${icons.delete}</button>`)
         + (isBuiltin ? '' : `<button type="button" class="file-action-btn" data-action="edit" data-tip="编辑" aria-label="编辑">${icons.edit}</button>`)
+        + `<button type="button" class="file-action-btn" data-action="copy" data-tip="复制" aria-label="复制">${icons.copy}</button>`
         + `<button type="button" class="file-action-btn" data-action="up" data-tip="上移" aria-label="上移"${idx === 0 ? ' disabled' : ''}>${icons.up}</button>`
         + `<button type="button" class="file-action-btn" data-action="down" data-tip="下移" aria-label="下移"${idx === fileRecords.length - 1 ? ' disabled' : ''}>${icons.down}</button>`
         + '</div></li>';
@@ -4119,6 +4234,35 @@ if (fileBtn && fileModal && fileList) {
         { duration: 180, easing: 'cubic-bezier(0.22, 0.9, 0.28, 1)' }
       );
     });
+  }
+
+  function copyFileRecord(id) {
+    const idx = fileRecords.findIndex(r => r.id === id);
+    if (idx < 0) return;
+    const source = fileRecords[idx];
+    const sourceData = getFileData(source);
+    if ((source.id === 'english' || source.id === 'standard') && !Object.keys(sourceData).length) {
+      showToast('内置数据尚未加载完成，请稍后再试', 'info');
+      return;
+    }
+    const newId = 'upload-' + (++uploadSeq);
+    const record = {
+      id: newId,
+      name: uniqueFileName(source.name),
+      data: { ...sourceData }
+    };
+    fileRecords.splice(idx + 1, 0, record);
+    fileModes[newId] = 'disabled';
+    renderFileList();
+    const copiedEl = Array.from(fileList.querySelectorAll('.file-item'))
+      .find(el => el.dataset.file === newId);
+    if (copiedEl) {
+      const itemRect = copiedEl.getBoundingClientRect();
+      const listRect = fileList.getBoundingClientRect();
+      if (itemRect.bottom > listRect.bottom) fileList.scrollTop += itemRect.bottom - listRect.bottom + 4;
+      else if (itemRect.top < listRect.top) fileList.scrollTop -= listRect.top - itemRect.top + 4;
+    }
+    showToast(`已复制文件：${record.name}`, 'success');
   }
 
   function deleteFileRecord(id) {
@@ -4181,7 +4325,8 @@ if (fileBtn && fileModal && fileList) {
       else if (action === 'edit') {
         const record = fileRecords.find(r => r.id === id);
         if (record) openEditFile(record);
-      } else if (action === 'up') moveFileRecord(id, -1);
+      } else if (action === 'copy') copyFileRecord(id);
+      else if (action === 'up') moveFileRecord(id, -1);
       else if (action === 'down') moveFileRecord(id, 1);
       return;
     }

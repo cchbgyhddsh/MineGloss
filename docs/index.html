@@ -365,12 +365,25 @@
             <div class="code-editor-bar">
               <span class="code-editor-title"><span class="code-editor-dot" aria-hidden="true"></span>JSON</span>
               <div class="code-editor-actions">
-                <button type="button" class="code-editor-btn" data-code-action="undo" disabled>撤销</button>
-                <button type="button" class="code-editor-btn" data-code-action="clear">清空</button>
-                <button type="button" class="code-editor-btn" data-code-action="copy">复制</button>
-                <button type="button" class="code-editor-btn" data-code-action="unicode">Unicode解码</button>
-                <button type="button" class="code-editor-btn" data-code-action="format">整理格式</button>
-                <button type="button" class="code-editor-btn" data-code-action="fullscreen" aria-pressed="false">全屏</button>
+                <button type="button" class="code-editor-btn" data-code-action="undo" data-tip="撤销" aria-label="撤销" disabled>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+                </button>
+                <button type="button" class="code-editor-btn" data-code-action="clear" data-tip="清空" aria-label="清空">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
+                </button>
+                <button type="button" class="code-editor-btn" data-code-action="copy" data-tip="复制" aria-label="复制">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/></svg>
+                </button>
+                <button type="button" class="code-editor-btn" data-code-action="unicode" data-tip="Unicode解码" aria-label="Unicode解码">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h9M8.5 5c0 4-2 7-5 9M5 9c1.5 3 4 5 7 6M14 19l4-9 4 9M15.5 16h5"/></svg>
+                </button>
+                <button type="button" class="code-editor-btn" data-code-action="format" data-tip="整理格式" aria-label="整理格式">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 10h11M4 14h16M4 18h8"/></svg>
+                </button>
+                <button type="button" class="code-editor-btn" data-code-action="fullscreen" data-tip="全屏" aria-label="全屏" aria-pressed="false">
+                  <svg class="code-icon-expand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
+                  <svg class="code-icon-collapse" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>
+                </button>
               </div>
             </div>
             <div class="code-editor-body">

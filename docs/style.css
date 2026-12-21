@@ -108,6 +108,11 @@
   --card-hover: #282828;
   --card-hover-border: #454545;
   --item-hover: #333333;
+  --file-item-bg: #3a3a3a;
+  --file-item-border: #585858;
+  --file-disabled-bg: #2b2b2b;
+  --file-disabled-border: #3a3a3a;
+  --modal-bg: rgba(35, 35, 35, 0.96);
   --modal-border: #4f4f4f;
   --card-inset:
     inset 2px 2px 0 rgba(255, 255, 255, 0.05),
@@ -551,6 +556,13 @@ html[data-theme="light"] ore-button {
 }
 html[data-theme="light"] ore-button[color="secondary"] {
   --ore-button-border: #9a917f;
+}
+/* 亮色模式下按钮底部倒角阴影改用柔和色，避免下半部分过深 */
+html[data-theme="light"] ore-button:not([disabled], [form-disabled], :active, [pressed]) {
+  --ore-button-shadow: #316f2b;
+}
+html[data-theme="light"] ore-button[color="secondary"]:not([disabled], [form-disabled], :active, [pressed]) {
+  --ore-button-shadow: #b3a996;
 }
 
 /* 开关边框同样跟随主题与按钮边框色保持一致，避免纯黑描边 */
@@ -1434,7 +1446,8 @@ mark {
 }
 .submit-row input,
 .modal input {
-  padding: 0.5rem 0.65rem;
+  /* 像素字体基线偏高，上下内边距微调 1px 让文字视觉上垂直居中 */
+  padding: calc(0.5rem + 1px) 0.65rem calc(0.5rem - 1px);
   font-size: 0.88rem;
 }
 .submit-row input::placeholder,
@@ -1809,7 +1822,7 @@ html.keyboard-open .auto-panel {
 
 .modal {
   --px-border: var(--modal-border);
-  --px-fill: var(--panel);
+  --px-fill: var(--modal-bg);
   --px-drop: var(--modal-drop);
   --px-inset: var(--card-inset);
   width: 100%;
@@ -1908,8 +1921,8 @@ html.keyboard-open .auto-panel {
 }
 .file-item {
   --px-w: var(--line-thin);
-  --px-border: var(--border);
-  --px-fill: var(--panel-2);
+  --px-border: var(--file-item-border);
+  --px-fill: var(--file-item-bg);
   flex: none;
   display: flex;
   align-items: center;
@@ -2010,9 +2023,10 @@ html.keyboard-open .auto-panel {
   border: var(--line-main) solid var(--mode-track-border);
   border-radius: 0;
   background: var(--mode-track-bg);
+  /* 左上暗、右下亮，使滑道呈现内凹的槽位感 */
   box-shadow:
-    inset 2px 2px 0 var(--mode-track-highlight),
-    inset -2px -2px 0 var(--mode-track-shadow);
+    inset 2px 2px 0 var(--mode-track-shadow),
+    inset -2px -2px 0 var(--mode-track-highlight);
   font: inherit;
   color: var(--mode-track-fg);
   white-space: nowrap;
@@ -2082,10 +2096,14 @@ html.keyboard-open .auto-panel {
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
 }
 .file-item.is-disabled {
-  --px-fill: var(--panel-dark);
+  --px-fill: var(--file-disabled-bg);
+  --px-border: var(--file-disabled-border);
 }
 .file-item.is-disabled .file-name {
   color: var(--text-faint);
+  font-weight: 400;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
 }
 .file-list.denied { animation: ms-deny 0.3s ease; }
 .file-view {
@@ -2283,15 +2301,33 @@ html.keyboard-open .auto-panel {
   max-width: 100%;
 }
 .code-editor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
   border: none;
+  border-radius: var(--radius-md);
   background: transparent;
-  padding: 0.18rem 0.42rem;
+  padding: 0;
   font-family: inherit;
-  font-size: 0.75rem;
   color: var(--text-dim);
   cursor: pointer;
   white-space: nowrap;
 }
+.code-editor-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+.code-editor-btn .code-icon-collapse { display: none; }
+.code-editor-btn[aria-pressed="true"] .code-icon-expand { display: none; }
+.code-editor-btn[aria-pressed="true"] .code-icon-collapse { display: block; }
 .code-editor-btn:not(:disabled):hover {
   color: var(--text);
   background: rgba(255, 255, 255, 0.08);
@@ -2357,6 +2393,8 @@ html.keyboard-open .auto-panel {
   overflow: hidden;
   background: var(--code-bg);
   font-size: 0.8rem;
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: none;
 }
 .code-editor-active-line,
 .code-editor-error-line {
@@ -2440,6 +2478,9 @@ html.keyboard-open .auto-panel {
   tab-size: 2;
   white-space: pre;
   overflow: auto;
+  /* 纵向滚动交给浏览器原生处理，横向手势由 JS 接管以支持额外半屏行程 */
+  touch-action: pan-y pinch-zoom;
+  overscroll-behavior-x: none;
   caret-color: var(--accent-light);
   scrollbar-width: none;
 }
@@ -3153,6 +3194,10 @@ html[data-theme="light"] {
   --card-hover: #f8f4ea;
   --card-hover-border: #ddd4c2;
   --item-hover: #efe9dc;
+  --file-item-bg: #f6f1e7;
+  --file-item-border: #ddd4c2;
+  --file-disabled-bg: #f3f1ed;
+  --file-disabled-border: #b8b8b8;
   --card-inset:
     inset -2px -2px 0 rgba(120, 100, 70, 0.08),
     inset 2px 2px 0 rgba(255, 255, 255, 0.7);
@@ -3161,6 +3206,7 @@ html[data-theme="light"] {
     inset 1px 1px 0 rgba(255, 255, 255, 0.6);
   --float-inset: inset 0 1px 0 rgba(255, 255, 255, 0.7);
   --float-drop: drop-shadow(0 12px 34px rgba(70, 60, 45, 0.18));
+  --modal-bg: #fdfbf6;
   --modal-border: #d3d6d9;
   --modal-drop: drop-shadow(0 18px 48px rgba(45, 50, 55, 0.25));
   --focus-glow:
