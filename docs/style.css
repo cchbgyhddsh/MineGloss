@@ -20,7 +20,7 @@
 :root {
   /* 基础色板 */
   --bg: #121212;
-  --panel: #23232352;
+  --panel: #23232396;
   --panel-2: #2b2b2b;
   --panel-dark: #181818;
   --border: #3a3a3a;
@@ -31,7 +31,7 @@
 
   /* 主色、辅助色与功能色 */
   --accent-deep: #8ade67;
-  --accent-light: #6cc349;
+  --accent-light: #62b043;
   --accent-soft: rgba(108, 195, 73, 0.16);
   --accent-border: rgba(108, 195, 73, 0.5);
   --amber: #e2a53c;
@@ -60,9 +60,9 @@
   --line-main: 2px;
   --line-thin: 1px;
 
-  /* 小圆角规范：按钮、平面盒与输入控件统一 3px，内部小元素与滚动条滑块 2px */
+  /* 小圆角规范：按钮、平面盒与输入控件统一 1px，内部小元素与滚动条滑块 2px */
   --radius-sm: 2px;
-  --radius-md: 3px;
+  --radius-md: 1px;
 
   /* 表面与控件 */
   --grid-line: rgba(255, 255, 255, 0.022);
@@ -123,6 +123,7 @@
     drop-shadow(0 2px 0 rgba(108, 195, 73, 0.22))
     drop-shadow(-2px 0 0 rgba(108, 195, 73, 0.22))
     drop-shadow(0 -2px 0 rgba(108, 195, 73, 0.22));
+  --focus-halo: rgba(108, 195, 73, 0.22);
 
   /* 滚动条：原生回退与覆盖式自制滑块共用色值 */
   --scrollbar-thumb-color: rgba(200, 200, 200, 0.28);
@@ -531,8 +532,117 @@ button:focus-visible {
   outline-offset: var(--line-main);
 }
 
-/* ---------- MC 开关（可复用：原生复选框或带 aria-pressed 的按钮） ----------
-   轨道沿用输入框与主按钮的边框 / 渐变 / 浮雕，滑块沿用次按钮浮雕；开启为绿色主色轨道，关闭为深色轨道 */
+/* ---------- OreUI 按钮本地适配 ----------
+   OreUI 以 @layer components 提供底层样式，这里用未分层规则做项目级微调：
+   字体跟随站点字体切换，紧凑尺寸适配顶栏 / 弹窗 / 悬浮按钮，颜色沿用 OreUI 语义令牌。 */
+ore-button {
+  --ore-button-font-family: var(--font-base);
+}
+
+/* 按钮边框按主题分别校准：暗色提亮以在深色背景上显形，亮色改用暖色 / 绿色系避免纯黑描边 */
+html[data-theme="dark"] ore-button {
+  --ore-button-border: var(--ore-color-green-30);
+}
+html[data-theme="dark"] ore-button[color="secondary"] {
+  --ore-button-border: var(--ore-color-gray-50);
+}
+html[data-theme="light"] ore-button {
+  --ore-button-border: #3f6a3f;
+}
+html[data-theme="light"] ore-button[color="secondary"] {
+  --ore-button-border: #9a917f;
+}
+
+/* 开关边框同样跟随主题与按钮边框色保持一致，避免纯黑描边 */
+html[data-theme="dark"] ore-switch:not([disabled], [form-disabled]) {
+  --ore-switch-track-border: var(--ore-color-gray-60);
+  --ore-switch-thumb-border: var(--ore-color-gray-50);
+}
+html[data-theme="dark"] ore-switch[checked]:not([disabled], [form-disabled]) {
+  --ore-switch-track-border: var(--ore-color-green-30);
+}
+html[data-theme="light"] ore-switch:not([disabled], [form-disabled]) {
+  --ore-switch-track-border: #9a917f;
+  --ore-switch-thumb-border: #9a917f;
+}
+html[data-theme="light"] ore-switch[checked]:not([disabled], [form-disabled]) {
+  --ore-switch-track-border: #3f6a3f;
+}
+/* 对号改用内联 SVG 遮罩，并同时提供 -webkit-mask，避免外部图标加载失败或旧浏览器不显示对号 */
+ore-checkbox[checked]::after {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M8 1.007H7v1H6v1H5v1H4v.986H3v1H2v-1H1v-1H0v1h1v1h1v1h1v-1h1v-.986h1v-1h1v-1h1v-1h1z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M8 1.007H7v1H6v1H5v1H4v.986H3v1H2v-1H1v-1H0v1h1v1h1v1h1v-1h1v-.986h1v-1h1v-1h1v-1h1z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Checkbox 边框与底色按主题校准，与按钮 / 开关保持同一套配色 */
+html[data-theme="dark"] ore-checkbox {
+  --ore-checkbox-border: var(--ore-color-gray-60);
+}
+html[data-theme="dark"] ore-checkbox[checked]:not([disabled], [form-disabled]) {
+  --ore-checkbox-border: var(--ore-color-green-30);
+}
+html[data-theme="light"] ore-checkbox {
+  --ore-checkbox-border: #9a917f;
+}
+html[data-theme="light"] ore-checkbox:not([checked]) {
+  --ore-checkbox-background: #e2dacd;
+  --ore-checkbox-highlight: #f2ece2;
+}
+html[data-theme="light"] ore-checkbox:not([checked]):hover:not([disabled], [form-disabled]) {
+  --ore-checkbox-background: #d8cfc0;
+  --ore-checkbox-highlight: #ebe4d8;
+}
+html[data-theme="light"] ore-checkbox:not([checked]):active:not([disabled], [form-disabled]),
+html[data-theme="light"] ore-checkbox:not([checked])[pressed]:not([disabled], [form-disabled]) {
+  --ore-checkbox-background: #cbbfae;
+  --ore-checkbox-highlight: #ded5c8;
+}
+html[data-theme="light"] ore-checkbox[checked]:not([disabled], [form-disabled]) {
+  --ore-checkbox-border: #3f6a3f;
+  --ore-checkbox-indicator: #ffffff;
+}
+
+/* Radio 边框与底色按主题校准，与复选框 / 按钮保持同一套配色 */
+html[data-theme="dark"] ore-radio {
+  --ore-radio-border: var(--ore-color-gray-60);
+}
+html[data-theme="dark"] ore-radio[checked]:not([disabled], [form-disabled]) {
+  --ore-radio-border: var(--ore-color-green-30);
+}
+html[data-theme="light"] ore-radio {
+  --ore-color-focus-ring: #4a4438;
+  --ore-radio-border: #9a917f;
+}
+html[data-theme="light"] ore-radio:not([checked]) {
+  --ore-radio-background: #e2dacd;
+  --ore-radio-highlight: #f2ece2;
+}
+html[data-theme="light"] ore-radio:not([checked]):hover:not([disabled], [form-disabled]) {
+  --ore-radio-background: #d8cfc0;
+  --ore-radio-highlight: #ebe4d8;
+}
+html[data-theme="light"] ore-radio:not([checked]):active:not([disabled], [form-disabled]),
+html[data-theme="light"] ore-radio:not([checked])[pressed]:not([disabled], [form-disabled]) {
+  --ore-radio-background: #cbbfae;
+  --ore-radio-highlight: #ded5c8;
+}
+html[data-theme="light"] ore-radio[checked]:not([disabled], [form-disabled]) {
+  --ore-radio-border: #3f6a3f;
+}
+
+/* 文件用途开关的边框与滑轨底色在亮色主题下改用暖色系，与浅色卡片协调 */
+html[data-theme="light"] .file-mode-switch {
+  --mode-track-border: #9a917f;
+  --mode-track-bg: #e2dacd;
+  --mode-track-highlight: #f2ece2;
+  --mode-track-shadow: #c3b8a4;
+  --mode-track-fg: #5c5346;
+  --mode-knob-border: #9a917f;
+  --mode-knob-on-border: #3f6a3f;
+}
+
+/* ---------- MC 开关（OreUI Switch） ----------
+   开关本体使用 OreUI ore-switch，旁边的说明文字仅作展示且不可点击 */
 .mc-switch {
   position: relative;
   display: inline-flex;
@@ -546,101 +656,23 @@ button:focus-visible {
   font: inherit;
   font-size: 0.82rem;
   line-height: 1.3;
-  cursor: pointer;
+  cursor: default;
   user-select: none;
   white-space: nowrap;
 }
-.mc-switch:hover { color: var(--text); }
-.mc-switch input[type="checkbox"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  padding: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-.mc-switch-track {
-  position: relative;
-  flex: none;
-  display: block;
-  width: 36px;
-  height: 18px;
-  box-sizing: border-box;
-  border: var(--line-main) solid var(--switch-track-off-border);
-  border-radius: var(--radius-md);
-  background: var(--switch-track-off-bg);
-  box-shadow: var(--switch-track-off-inset);
-}
-/* 滑块：次按钮风格的小凸起方块，左右切换位置 */
-.mc-switch-track::after {
-  content: "";
-  position: absolute;
-  /* 上下左右均超出滑道，形成凸出的滑块 */
-  top: -4px;
-  bottom: -4px;
-  left: -5px;
-  width: 24px;
-  box-sizing: border-box;
-  border: var(--line-main) solid var(--switch-knob-border);
-  border-radius: var(--radius-sm);
-  background: var(--switch-knob-bg);
-  box-shadow: var(--switch-knob-inset);
-  transition: transform 0.16s ease;
-}
-/* 关闭态标记：右侧镂空方环 */
-.mc-switch-track::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 75%;
-  width: 8px;
-  height: 8px;
-  box-sizing: border-box;
-  border: var(--line-main) solid var(--switch-icon-off);
-  border-radius: 2px;
-  transform: translate(-50%, -50%);
-  z-index: 1;
-}
-.mc-switch[aria-pressed="true"] .mc-switch-track,
-.mc-switch:has(input:checked) .mc-switch-track {
-  border-color: var(--switch-track-on-border);
-  background: var(--switch-track-on-bg);
-  box-shadow: var(--switch-track-on-inset);
-}
-.mc-switch[aria-pressed="true"] .mc-switch-track::after,
-.mc-switch:has(input:checked) .mc-switch-track::after {
-  transform: translateX(18px);
-}
-/* 开启态标记：左侧白色竖条 */
-.mc-switch[aria-pressed="true"] .mc-switch-track::before,
-.mc-switch:has(input:checked) .mc-switch-track::before {
-  left: 25%;
-  width: 4px;
-  height: 10px;
-  border: 0;
-  border-radius: 1px;
-  background: var(--switch-icon-on);
-  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.25);
-}
-.mc-switch input[type="checkbox"]:focus-visible + .mc-switch-track {
-  outline: var(--line-main) solid var(--accent-light);
-  outline-offset: 2px;
-}
+/* 缩小 OreUI 开关比例，与旁边的说明文字大小协调 */
+.mc-switch ore-switch { --ore-switch-unit: 1.5px; }
+.mc-switch-label { pointer-events: none; }
 
 #download-btn,
 #file-btn,
 #submit-all-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   gap: 0.4rem;
-  font-weight: 700;
-  font-size: 0.88rem;
+  min-width: 0;
+  min-height: 38px;
+  padding-inline: 0.95rem;
   letter-spacing: 0.3px;
-  padding: 0.55rem 1rem;
   white-space: nowrap;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
 }
 #download-btn svg,
 #file-btn svg,
@@ -649,42 +681,6 @@ button:focus-visible {
   height: 1.05em;
   flex: none;
   display: block;
-}
-
-#download-btn {
-  --px-border: #63a248;
-  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.22),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.32);
-  color: #ffffff;
-}
-#download-btn:hover { filter: brightness(1.1); }
-#download-btn:active {
-  --px-inset:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.35),
-    inset -2px -2px 0 rgba(255, 255, 255, 0.12);
-}
-
-#file-btn,
-#submit-all-btn {
-  --px-border: #5c5c5c;
-  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
-  color: #e9e9e9;
-}
-#file-btn:hover,
-#submit-all-btn:hover {
-  --px-border: #7a7a7a;
-  filter: brightness(1.12);
-}
-#file-btn:active,
-#submit-all-btn:active {
-  --px-inset:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.4),
-    inset -2px -2px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* ---------- 工具栏 ---------- */
@@ -711,14 +707,26 @@ button:focus-visible {
   min-width: 240px;
 }
 
-/* 搜索范围下拉菜单展开时收起焦点外发光与绿色描边，避免菜单被淡绿包裹；
+/* 搜索栏展开下拉菜单时，搜索框自身仍保持绿色描边高亮；
+   外发光改用搜索框自身伪元素绘制，避免 filter 把下拉菜单一起包裹；
    同时提升层级，避免被窄屏下一行的排序 / 筛选控件盖住 */
 .toolbar-inner > .search-box:has(.ms-menu:not([hidden])),
 .toolbar-inner > .search-box:has(.so-menu:not([hidden])),
 .toolbar-inner > .search-box:has(.sh:not([hidden])) {
-  --px-border: var(--border-light);
+  --px-border: var(--accent-light);
   --px-drop: none;
   z-index: 3;
+}
+.toolbar-inner > .search-box:has(.ms-menu:not([hidden]))::after,
+.toolbar-inner > .search-box:has(.so-menu:not([hidden]))::after,
+.toolbar-inner > .search-box:has(.sh:not([hidden]))::after {
+  content: "";
+  position: absolute;
+  /* 绝对定位以 padding box 为基准，向外扩出边框宽度后阴影才能落在搜索框外侧 */
+  inset: calc(-1 * var(--line-main));
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 var(--line-main) var(--focus-halo);
+  pointer-events: none;
 }
 
 /* 箭头浮在输入框上、不占用文字区域；输入文字接近右侧时由渐变遮罩淡出 */
@@ -901,19 +909,25 @@ button:focus-visible {
   text-align: justify;
   white-space: nowrap;
 }
-.cs-option::before {
-  content: "✓";
-  width: 1em;
-  margin-right: 0.25rem;
-  visibility: hidden;
+/* 排序 / 筛选菜单：OreUI Radio Group，缩小比例与菜单文字协调 */
+.cs-menu ore-radio-group {
+  gap: 2px;
+  min-width: 100%;
+}
+.cs-menu ore-radio {
+  --ore-radio-unit: 1.25px;
+  width: 100%;
+  min-height: 1.65rem;
+  padding-right: 0.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 .cs-option:hover,
-.ms-option:hover { background: rgba(255, 255, 255, 0.09); }
-.cs-option.selected {
-  color: var(--accent-deep);
-  font-weight: 600;
-}
-.cs-option.selected::before { visibility: visible; }
+.ms-option:hover,
+.cs-menu ore-radio:hover { background: rgba(255, 255, 255, 0.09); }
 
 .ms-option {
   color: inherit;
@@ -925,22 +939,19 @@ button:focus-visible {
   cursor: pointer;
   white-space: nowrap;
 }
-/* 全站复选框统一尺寸与主色 */
-.ms-option input,
+/* 全站复选框统一使用 OreUI Checkbox，并缩小到与界面文字协调的尺寸 */
+.ms-option ore-checkbox,
 .community-item .check {
+  --ore-checkbox-unit: 1.25px;
   flex: none;
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--accent-light);
-  cursor: pointer;
 }
-.ms-option:has(input:disabled) {
+.ms-option ore-checkbox { cursor: pointer; }
+.ms-option:has(ore-checkbox[disabled]) {
   color: var(--text-faint);
   cursor: not-allowed;
 }
-.ms-option:has(input:disabled):hover { background: transparent; }
-.ms-option input:disabled { cursor: not-allowed; }
+.ms-option:has(ore-checkbox[disabled]):hover { background: transparent; }
+.ms-option ore-checkbox[disabled] { cursor: not-allowed; }
 
 /* 搜索历史：外框沿用下拉菜单样式，内部列表单独滚动，最多显示五条 */
 .search-box > .sh {
@@ -1292,7 +1303,7 @@ mark {
   --px-border: var(--accent-light);
 }
 
-/* 选择框直接沿用搜索框下拉列表的原生复选框样式 */
+/* 选择框沿用 OreUI Checkbox 样式，点击由整张卡片接管 */
 .community-item .check { pointer-events: none; }
 
 .community-item .text {
@@ -1431,27 +1442,11 @@ mark {
 .auto-field input::placeholder { color: var(--text-faint); }
 
 .submit-own {
-  --px-w: 2px;
-  --px-border: #5c5c5c;
-  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
-  color: #fdfdfd;
-  padding: 0.5rem 1rem;
-  font-weight: 700;
-  font-size: 0.88rem;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: 0.9rem;
+  --ore-button-font-size: 0.85rem;
   white-space: nowrap;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-}
-.submit-own:hover {
-  --px-border: var(--accent-light);
-  filter: brightness(1.12);
-}
-.submit-own:active {
-  --px-inset:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.4),
-    inset -2px -2px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* ---------- 加载中提示 ---------- */
@@ -1494,19 +1489,12 @@ mark {
 }
 .load-error[hidden] { display: none; }
 
-.load-error button {
-  --px-w: 2px;
-  --px-border: #5c5c5c;
-  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
-  color: #e9e9e9;
-  padding: 0.3rem 0.8rem;
-  font-size: 0.82rem;
-  font-weight: 700;
+.load-error ore-button {
+  min-width: 0;
+  min-height: 30px;
+  padding-inline: 0.8rem;
+  --ore-button-font-size: 0.82rem;
 }
-.load-error button:hover { filter: brightness(1.12); }
 
 /* ---------- 页脚（固定在视口底部，不随页面滚动） ---------- */
 #site-footer {
@@ -1756,33 +1744,14 @@ html.keyboard-open .auto-panel {
   font-size: 0.85rem;
 }
 
-/* 与全站主 / 次按钮共用同一套填充、边框与内嵌高光，避免与悬浮窗底色叠加产生色差 */
 .auto-run,
-.auto-wait button {
-  --px-w: var(--line-main);
-  --px-border: #5c5c5c;
-  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
+.auto-wait ore-button {
   width: 100%;
-  padding: 0.42rem 0.6rem;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: #e9e9e9;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: 0.6rem;
+  --ore-button-font-size: 0.82rem;
 }
-.auto-run {
-  --px-border: #8ade67;
-  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.22),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.32);
-  color: #ffffff;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-}
-.auto-run:hover,
-.auto-wait button:hover { filter: brightness(1.12); }
-.auto-run:disabled { opacity: 0.55; cursor: default; }
 
 .auto-ignore-switch { margin-bottom: 0.5rem; }
 
@@ -1792,6 +1761,7 @@ html.keyboard-open .auto-panel {
   margin-top: 0.5rem;
 }
 .auto-wait[hidden] { display: none; }
+.auto-wait ore-button { flex: 1 1 0; width: auto; }
 .auto-wait #auto-select-stop { flex: 0 0 38%; }
 
 .auto-status {
@@ -1891,33 +1861,12 @@ html.keyboard-open .auto-panel {
 
 .modal-cancel,
 .modal-confirm {
-  padding: 0.45rem 0.95rem;
-  font-size: 0.85rem;
-  font-weight: 700;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: 0.95rem;
+  --ore-button-font-size: 0.85rem;
   white-space: nowrap;
 }
-
-.modal-cancel {
-  --px-border: #5c5c5c;
-  --px-fill: linear-gradient(180deg, #454545 0%, #343434 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.4);
-  color: #e9e9e9;
-}
-
-.modal-confirm {
-  --px-border: #8ade67;
-  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.22),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.32);
-  color: #ffffff;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-}
-
-.modal-cancel:hover,
-.modal-confirm:hover { filter: brightness(1.1); }
 
 /* ---------- 提交确认弹窗 ---------- */
 .submit-modal { max-width: 520px; }
@@ -1948,7 +1897,7 @@ html.keyboard-open .auto-panel {
   min-height: 0;
   list-style: none;
   margin: 0 0 0.7rem;
-  padding: 0.35rem 0.65rem 0.35rem 0.35rem;
+  padding: 0.35rem 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2043,22 +1992,34 @@ html.keyboard-open .auto-panel {
   flex-wrap: wrap;
   gap: 0.45rem;
 }
-/* 文件用途三档开关：滑轨列出三个选项，滑块显示当前选项；左侧两档为绿色，最右「禁用」为灰色 */
+/* 文件用途三档开关：滑轨沿用 OreUI 中性按钮表面，滑块沿用主 / 次按钮的填充、边框与硬边浮雕 */
 .file-mode-switch {
+  --mode-track-border: var(--ore-color-gray-60);
+  --mode-track-bg: var(--ore-color-neutral-background);
+  --mode-track-highlight: var(--ore-color-neutral-highlight);
+  --mode-track-shadow: var(--ore-color-neutral-shadow);
+  --mode-track-fg: var(--ore-color-neutral-text-dim);
+  --mode-knob-border: var(--ore-color-gray-50);
+  --mode-knob-on-border: var(--ore-color-green-30);
   position: relative;
   flex: none;
   width: 150px;
   height: 26px;
   padding: 0;
   box-sizing: border-box;
-  border: var(--line-main) solid var(--switch-border-soft);
-  border-radius: var(--radius-md);
-  background: var(--switch-track-off-bg);
-  box-shadow: var(--switch-track-off-inset);
+  border: var(--line-main) solid var(--mode-track-border);
+  border-radius: 0;
+  background: var(--mode-track-bg);
+  box-shadow:
+    inset 2px 2px 0 var(--mode-track-highlight),
+    inset -2px -2px 0 var(--mode-track-shadow);
   font: inherit;
-  color: var(--text-dim);
+  color: var(--mode-track-fg);
   white-space: nowrap;
+  transition: filter 0.12s ease;
 }
+.file-mode-switch:hover { filter: brightness(1.06); }
+.file-mode-switch:active { filter: brightness(0.96); }
 .file-mode-track {
   position: absolute;
   /* 左右各内缩 1px，使三等分格宽 48px，三档中心与滑块中心（27 / 75 / 123）完全重合 */
@@ -2072,10 +2033,10 @@ html.keyboard-open .auto-panel {
   align-items: center;
   justify-content: center;
   font-size: 0.85rem;
-  font-weight: 700;
+  font-weight: 400;
   line-height: 1;
   letter-spacing: 0.3px;
-  color: var(--text-dim);
+  color: inherit;
 }
 .file-mode-knob {
   position: absolute;
@@ -2088,32 +2049,36 @@ html.keyboard-open .auto-panel {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: var(--line-main) solid var(--switch-knob-border-soft);
-  border-radius: var(--radius-md);
-  background: var(--switch-knob-bg);
-  box-shadow: var(--switch-knob-inset);
+  border: var(--line-main) solid var(--mode-knob-border);
+  border-radius: 0;
+  background: var(--ore-color-secondary-background);
+  box-shadow:
+    inset 2px 2px 0 var(--ore-color-secondary-highlight),
+    inset -2px -2px 0 var(--ore-color-secondary-shadow);
   font-size: 0.85rem;
-  font-weight: 700;
+  font-weight: 400;
   line-height: 1;
   letter-spacing: 0.3px;
-  color: var(--switch-knob-color);
+  color: var(--ore-color-gray-100);
   pointer-events: none;
   transition:
     transform 0.16s ease,
-    background 0.16s ease,
+    background-color 0.16s ease,
     border-color 0.16s ease,
     box-shadow 0.16s ease,
     color 0.16s ease;
 }
 .file-mode-switch[data-mode="translation"] .file-mode-knob { transform: translateX(48px); }
 .file-mode-switch[data-mode="disabled"] .file-mode-knob { transform: translateX(96px); }
-/* 仅滑块着色：原文 / 译文按钮滑块沿用主按钮配色，禁用沿用次按钮配色；滑轨始终保持中性底色 */
+/* 原文 / 译文：滑块使用 OreUI 主按钮配色；禁用：滑块使用次按钮配色 */
 .file-mode-switch[data-mode="source"] .file-mode-knob,
 .file-mode-switch[data-mode="translation"] .file-mode-knob {
-  border-color: var(--switch-knob-on-border-soft);
-  background: var(--switch-knob-on-bg);
-  box-shadow: var(--switch-knob-on-inset);
-  color: var(--switch-knob-on-color);
+  border-color: var(--mode-knob-on-border);
+  background: var(--ore-color-primary-background);
+  box-shadow:
+    inset 2px 2px 0 var(--ore-color-primary-highlight),
+    inset -2px -2px 0 var(--ore-color-primary-shadow);
+  color: var(--ore-color-foreground);
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
 }
 .file-item.is-disabled {
@@ -2149,9 +2114,8 @@ html.keyboard-open .auto-panel {
   margin: 0 0 0.7rem;
   font-size: 0.82rem;
   color: var(--text-dim);
-  cursor: pointer;
+  cursor: default;
 }
-.modal label.file-check { display: flex; margin-bottom: 0.7rem; }
 .file-candidates {
   flex: 1 1 auto;
   display: flex;
@@ -2174,9 +2138,8 @@ html.keyboard-open .auto-panel {
   gap: 0.35rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* 隐藏原生滚动条，使用与其他列表一致的覆盖式自制滚动条 */
+  /* 隐藏原生滚动条，使用与其他列表一致的覆盖式自制滚动条，不预留宽度 */
   scrollbar-width: none;
-  padding-right: 0.55rem;
 }
 .file-candidate-card {
   --px-w: var(--line-thin);
@@ -2214,6 +2177,9 @@ html.keyboard-open .auto-panel {
 .file-candidate-meta {
   font-size: 0.74rem;
   color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .file-candidate-edit {
   flex: none;
@@ -2309,9 +2275,12 @@ html.keyboard-open .auto-panel {
 }
 .code-editor-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.15rem;
   flex: none;
+  max-width: 100%;
 }
 .code-editor-btn {
   border: none;
@@ -2323,11 +2292,16 @@ html.keyboard-open .auto-panel {
   cursor: pointer;
   white-space: nowrap;
 }
-.code-editor-btn:hover {
+.code-editor-btn:not(:disabled):hover {
   color: var(--text);
   background: rgba(255, 255, 255, 0.08);
 }
 .code-editor-btn:active { filter: brightness(0.85); }
+.code-editor-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+  filter: none;
+}
 .code-editor-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -2500,6 +2474,99 @@ html.keyboard-open .auto-panel {
   color: transparent !important;
   -webkit-text-fill-color: transparent !important;
 }
+/* JSON 代码补全提示浮层 */
+.code-complete {
+  --px-w: var(--line-thin);
+  --px-border: var(--border-light);
+  --px-fill: var(--surface-menu);
+  --px-inset: var(--control-inset);
+  --px-drop: none;
+  position: fixed;
+  z-index: 130;
+  min-width: 10rem;
+  width: max-content;
+  max-width: 24rem;
+  max-height: 14rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0.25rem;
+  color: var(--text);
+  font-family: var(--code-font);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-align: left;
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+  scrollbar-width: none;
+}
+.code-complete[hidden] { display: none; }
+.code-complete::-webkit-scrollbar { display: none; }
+.code-complete-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.28rem 0.45rem;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+.code-complete-item:hover,
+.code-complete-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.code-complete-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-complete-hint {
+  flex: none;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-size: 0.72rem;
+}
+.code-complete-item:hover .code-complete-hint,
+.code-complete-item.is-active .code-complete-hint { color: var(--text-dim); }
+
+/* 全屏编辑：编辑器脱离弹窗直接铺满视口，保留工具栏与自制滚动条 */
+.code-editor.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--code-bg);
+}
+html.code-fullscreen-open {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+/* 全屏时将状态 / 错误提示栏固定在编辑器底部 */
+.code-editor.is-fullscreen > .file-view-status {
+  flex: none;
+  height: auto;
+  max-height: 6.5em;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--code-bar-bg);
+  border-top: var(--line-thin) solid var(--code-border);
+  overflow-y: auto;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.code-editor.is-fullscreen > .file-view-status[hidden] { display: none; }
 
 /* ---------- 清空缓存确认弹窗 ---------- */
 .reset-warning {
@@ -2823,7 +2890,11 @@ html.keyboard-open .auto-panel {
   .choices,
   .community-item { width: 100%; }
 
-  #download-btn, #file-btn, #submit-all-btn { padding: 0.32rem 0.62rem; font-size: 0.78rem; }
+  #download-btn, #file-btn, #submit-all-btn {
+    min-height: 32px;
+    padding-inline: 0.55rem;
+    --ore-button-font-size: 0.78rem;
+  }
 
   /* 右下角自动化工具：贴屏幕右下角，同样悬浮在页脚上方 */
   .auto-tools {
@@ -2842,8 +2913,7 @@ html.keyboard-open .auto-panel {
   /* 粘贴 JSON 视图需要给代码编辑区留足高度 */
   .file-modal:has(#file-paste-view:not([hidden])) { height: 34rem; }
   .file-list {
-    /* 右侧留出覆盖式滚动条滑块的位置 */
-    padding: 0.25rem 0.6rem 0.25rem 0.25rem;
+    padding: 0.25rem 0;
   }
   /* 文件条目改为两行：文件名与操作图标同行，用途按钮铺满下方一行 */
   .file-item {
@@ -2880,8 +2950,9 @@ html.keyboard-open .auto-panel {
   .file-main-actions .modal-cancel,
   .file-main-actions .modal-confirm {
     width: 100%;
-    padding-left: 0.2rem;
-    padding-right: 0.2rem;
+    min-height: 34px;
+    padding-inline: 0.2rem;
+    --ore-button-font-size: 0.78rem;
     text-align: center;
   }
 }
@@ -3097,6 +3168,7 @@ html[data-theme="light"] {
     drop-shadow(0 2px 0 rgba(124, 185, 124, 0.25))
     drop-shadow(-2px 0 0 rgba(124, 185, 124, 0.25))
     drop-shadow(0 -2px 0 rgba(124, 185, 124, 0.25));
+  --focus-halo: rgba(124, 185, 124, 0.25);
 
   --scrollbar-thumb-color: rgba(107, 100, 90, 0.36);
   --scrollbar-thumb-active: rgba(107, 100, 90, 0.6);
@@ -3137,35 +3209,15 @@ html[data-theme="light"] .topbar-toggle {
     inset -2px -2px 0 rgba(120, 100, 70, 0.12),
     inset 2px 2px 0 rgba(255, 255, 255, 0.6);
 }
-html[data-theme="light"] #download-btn,
-html[data-theme="light"] .modal-confirm {
-  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  --px-border: #3f6a3f;
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.22),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.32);
-  color: #ffffff;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-}
-html[data-theme="light"] #file-btn,
-html[data-theme="light"] #submit-all-btn,
-html[data-theme="light"] .submit-own,
-html[data-theme="light"] .modal-cancel,
-html[data-theme="light"] .load-error button {
-  --px-fill: #d0d1d4;
-  --px-border: #9a917f;
-  --px-inset:
-    inset -2px -2px 0 rgba(120, 110, 90, 0.22),
-    inset 2px 2px 0 rgba(255, 255, 255, 0.55);
-  color: #4a4438;
-  text-shadow: none;
-}
-html[data-theme="light"] #file-btn:hover,
-html[data-theme="light"] #submit-all-btn:hover,
-html[data-theme="light"] .modal-cancel:hover { --px-border: #8a8272; }
+html[data-theme="light"] ore-button { --ore-color-focus-ring: #4a4438; }
 html[data-theme="light"] .cs-option:hover,
 html[data-theme="light"] .ms-option:hover,
+html[data-theme="light"] .cs-menu ore-radio:hover,
 html[data-theme="light"] .sh-item:hover { background: rgba(201, 191, 169, 0.25); }
+html[data-theme="light"] .code-editor-btn:not(:disabled):hover {
+  color: var(--text);
+  background: rgba(120, 100, 70, 0.1);
+}
 
 html[data-theme="light"] .file-action-btn:hover:not(:disabled) {
   background: rgba(120, 100, 70, 0.1);
@@ -3214,29 +3266,6 @@ html[data-theme="light"] .auto-panel-close:hover {
 html[data-theme="light"] .auto-panel-close:active {
   background: rgba(207, 90, 82, 0.3);
   color: #ffffff;
-}
-html[data-theme="light"] .auto-run,
-html[data-theme="light"] .auto-wait button {
-  --px-fill: #d0d1d4;
-  --px-border: #9a917f;
-  --px-inset:
-    inset -2px -2px 0 rgba(120, 110, 90, 0.22),
-    inset 2px 2px 0 rgba(255, 255, 255, 0.55);
-  color: #4a4438;
-  text-shadow: none;
-}
-html[data-theme="light"] .auto-run {
-  --px-fill: linear-gradient(180deg, #57ab38 0%, #3f8a2a 100%);
-  --px-border: #3f6a3f;
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.22),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.32);
-  color: #ffffff;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-}
-html[data-theme="light"] .code-editor-btn:hover {
-  color: var(--text);
-  background: rgba(120, 100, 70, 0.1);
 }
 
 /* 少量组件需要独立于主题令牌的局部覆盖 */
