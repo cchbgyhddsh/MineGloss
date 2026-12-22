@@ -294,8 +294,16 @@
   <div id="toast-layer" class="toast-layer" aria-live="polite" aria-atomic="true"></div>
 
   <div id="download-modal" class="modal-overlay" hidden>
-    <div class="modal px-box px-fold" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
-      <h3 id="download-modal-title">下载资源包</h3>
+    <div class="modal download-modal px-box px-fold" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+      <div class="download-head">
+        <h3 id="download-modal-title">下载资源包</h3>
+        <button type="button" id="download-advanced-toggle" class="download-advanced-btn px-box" aria-expanded="false" aria-controls="download-advanced">
+          <span>高级选项</span>
+          <svg class="download-advanced-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
       <label>
         <span>文件名 <em>（必填）</em></span>
         <span class="input-box px-box"><input id="zip-name-input" type="text" placeholder="例如 MineGloss-mytranslation" inputmode="text" autocomplete="off"></span>
@@ -304,11 +312,56 @@
         <span>描述 <em>（可选）</em></span>
         <span class="input-box px-box"><input id="zip-desc-input" type="text" placeholder="资源包简介，写入 pack.mcmeta"></span>
       </label>
-      <p id="zip-name-error" class="modal-error" hidden>文件名不能为空</p>
-      <div class="modal-actions">
-        <ore-button type="button" id="download-cancel" class="modal-cancel" color="secondary">取消</ore-button>
-        <ore-button type="button" id="download-confirm" class="modal-confirm">下载</ore-button>
+      <div id="download-advanced" class="download-advanced" hidden>
+        <div class="download-lang-field">
+          <span class="download-lang-label">语言名称 <em>（必填）</em></span>
+          <div class="lang-row">
+            <span class="input-box px-box lang-box">
+              <input id="zip-lang-code" type="text" value="zh_cn" aria-label="语言代码" aria-required="true" spellcheck="false" autocomplete="off" autocapitalize="off">
+              <span class="lang-box-sep" aria-hidden="true"></span>
+              <input id="zip-lang-name" type="text" value="简体中文 (中国大陆)" aria-label="语言名称" aria-required="true" spellcheck="false" autocomplete="off">
+            </span>
+            <div id="lang-picker" class="cs lang-picker">
+              <button type="button" id="lang-picker-trigger" class="cs-trigger lang-trigger" aria-haspopup="true" aria-expanded="false" aria-label="选择可用语言" data-no-tip>
+                <svg class="cs-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <div id="lang-menu" class="cs-menu lang-menu px-box" role="listbox" aria-label="可用语言" hidden></div>
+            </div>
+          </div>
+        </div>
+        <div class="rule-section">
+          <p class="rule-section-title">规则</p>
+          <ul id="rule-list" class="file-list rule-list" aria-label="规则列表"></ul>
+        </div>
       </div>
+      <p id="zip-name-error" class="modal-error" hidden>文件名不能为空</p>
+      <div class="modal-actions download-actions">
+        <div class="download-edition">
+          <button type="button" id="download-edition-switch" class="file-mode-switch edition-switch" data-mode="java" data-no-tip aria-label="切换版本，当前：Java版">
+            <span class="file-mode-track" aria-hidden="true">
+              <span class="file-mode-label">Java版</span>
+              <span class="file-mode-label">基岩版</span>
+            </span>
+            <span class="file-mode-knob" aria-hidden="true">Java版</span>
+          </button>
+        </div>
+        <div class="download-buttons">
+          <ore-button type="button" id="download-cancel" class="modal-cancel" color="secondary">取消</ore-button>
+          <ore-button type="button" id="download-confirm" class="modal-confirm">下载</ore-button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="packing-modal" class="modal-overlay" hidden>
+    <div class="modal packing-modal px-box px-fold" role="dialog" aria-modal="true" aria-labelledby="packing-modal-title" aria-describedby="packing-status">
+      <h3 id="packing-modal-title">正在打包资源包</h3>
+      <p id="packing-status" class="packing-status">正在准备打包…</p>
+      <div id="packing-bar" class="packing-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="packing-fill" class="packing-fill"></div>
+      </div>
+      <p id="packing-time" class="packing-time">已用时 0 秒</p>
     </div>
   </div>
   <div id="submit-modal" class="modal-overlay" hidden>
@@ -396,7 +449,7 @@
                 <div class="code-editor-active-line" aria-hidden="true"></div>
                 <div class="code-editor-error-line" aria-hidden="true"></div>
                 <pre class="code-editor-highlight" aria-hidden="true"><code></code></pre>
-                <textarea id="file-paste-code" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="JSON 内容" placeholder='点击或粘贴 JSON 内容，例如 {"key": "value"}'></textarea>
+                <textarea id="file-paste-code" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="JSON 内容" placeholder='输入或粘贴JSON内容，例如 {"key": "value"}'></textarea>
               </div>
             </div>
           </div>
@@ -407,7 +460,7 @@
           <ore-button type="button" id="file-paste-confirm" class="modal-confirm">确定</ore-button>
         </div>
       </div>
-      <input type="file" id="file-upload-input" class="file-input-hidden" accept=".json,.zip,application/json,application/zip">
+      <input type="file" id="file-upload-input" class="file-input-hidden" accept=".json,.lang,.zip,.mcpack,application/json,application/zip,application/octet-stream">
     </div>
   </div>
   <div id="reset-cache-modal" class="modal-overlay" hidden>
