@@ -5360,6 +5360,7 @@ function promptDownloadOptions() {
   const confirmBtn = document.getElementById('download-confirm');
   const cancelBtn = document.getElementById('download-cancel');
   const advancedToggle = document.getElementById('download-advanced-toggle');
+  const advancedLabel = document.getElementById('download-advanced-label');
   const advancedSection = document.getElementById('download-advanced');
   const langCodeInput = document.getElementById('zip-lang-code');
   const langNameInput = document.getElementById('zip-lang-name');
@@ -5527,6 +5528,7 @@ function promptDownloadOptions() {
 
   function setAdvanced(open) {
     if (advancedToggle) advancedToggle.setAttribute('aria-expanded', String(open));
+    if (advancedLabel) advancedLabel.textContent = open ? '折叠选项' : '高级选项';
     if (advancedSection) advancedSection.hidden = !open;
     modalCard?.classList.toggle('is-advanced', open);
     if (!open) setLangMenuOpen(false);
@@ -5622,8 +5624,8 @@ function promptDownloadOptions() {
       hideTip();
     }
     function onConfirm() {
-      // 去掉用户可能输入的 .zip 后缀，统一由程序补全
-      const name = nameInput.value.trim().replace(/\.zip$/i, '');
+      // 去掉用户可能输入的扩展名，统一由程序补全
+      const name = nameInput.value.trim().replace(/\.(zip|mcpack)$/i, '');
       if (!name) {
         error.textContent = '文件名不能为空';
         error.hidden = false;
@@ -5649,7 +5651,7 @@ function promptDownloadOptions() {
       }
       cleanup();
       resolve({
-        name: name + '.zip',
+        name: name + (edition === 'bedrock' ? '.mcpack' : '.zip'),
         description,
         edition,
         languageCode,
@@ -5679,6 +5681,43 @@ function promptDownloadOptions() {
     langMenu?.addEventListener('click', onLangMenuClick);
     langCodeInput?.addEventListener('input', syncLanguageNameFromCode);
   });
+}
+
+// 将界面使用的小写语言代码转换为基岩版语言 ID（语言小写，地区大写）
+function toBedrockLanguageCode(code) {
+  const text = String(code || '').trim();
+  const idx = text.indexOf('_');
+  if (idx <= 0) return text;
+  return `${text.slice(0, idx).toLowerCase()}_${text.slice(idx + 1).toUpperCase()}`;
+}
+
+// 将键值表转换为基岩版 .lang 文本（每行 key=value）
+function buildBedrockLangText(map) {
+  const lines = [];
+  for (const key in map) {
+    const raw = map[key];
+    const value = (typeof raw === 'string' ? raw : String(raw ?? '')).replace(/\r\n|\r|\n/g, '\\n');
+    lines.push(`${key}=${value}`);
+  }
+  if (!lines.length) return '';
+  return lines.join('\r\n') + '\r\n';
+}
+
+// 生成资源包 manifest 所需的 UUID
+function generatePackUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0'));
+  return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10, 16).join('')}`;
 }
 
 // 打包进度弹窗：显示当前进度与已用时间
@@ -5747,25 +5786,55 @@ document.getElementById('download-btn').addEventListener('click', async () => {
     const zip = new JSZip();
     packing?.status('正在生成译名内容…');
     const languageCode = options.languageCode || DOWNLOAD_LANGUAGE_DEFAULT.code;
-    const packMeta = {
-      pack: {
-        pack_format: 42,
-        supported_formats: [16, 999],
-        min_format: [16],
-        max_format: [999],
-        description: options.description
-      }
-    };
-    // 语言代码不在当前版本可用语言列表中时，在 pack.mcmeta 中补充语言信息
-    if (!findDownloadLanguageByCode(languageCode, options.edition)) {
-      const { name, region } = splitLanguageName(options.languageName || '');
-      packMeta.language = {
-        [languageCode]: { name, region }
+    if (options.edition === 'bedrock') {
+      // 基岩版资源包：manifest.json + texts/<语言代码>.lang + texts/languages.json
+      // 自定义语言额外写入 texts/language_names.json
+      const bedrockCode = toBedrockLanguageCode(languageCode);
+      const packName = options.name.replace(/\.(mcpack|zip)$/i, '');
+      const manifest = {
+        format_version: 2,
+        header: {
+          name: packName,
+          description: options.description,
+          uuid: generatePackUuid(),
+          version: [1, 0, 0],
+          min_engine_version: [1, 16, 0]
+        },
+        modules: [
+          {
+            type: 'resources',
+            uuid: generatePackUuid(),
+            version: [1, 0, 0]
+          }
+        ]
       };
+      zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+      zip.file('texts/languages.json', JSON.stringify([bedrockCode], null, 2));
+      if (!findDownloadLanguageByCode(languageCode, 'bedrock')) {
+        zip.file('texts/language_names.json', JSON.stringify([[bedrockCode, options.languageName || bedrockCode]], null, 2));
+      }
+      zip.file(`texts/${bedrockCode}.lang`, buildBedrockLangText(map));
+    } else {
+      const packMeta = {
+        pack: {
+          pack_format: 42,
+          supported_formats: [16, 999],
+          min_format: [16],
+          max_format: [999],
+          description: options.description
+        }
+      };
+      // 语言代码不在当前版本可用语言列表中时，在 pack.mcmeta 中补充语言信息
+      if (!findDownloadLanguageByCode(languageCode, options.edition)) {
+        const { name, region } = splitLanguageName(options.languageName || '');
+        packMeta.language = {
+          [languageCode]: { name, region }
+        };
+      }
+      zip.file('pack.mcmeta', JSON.stringify(packMeta, null, 2));
+      const langJson = JSON.stringify(map, null, 2);
+      zip.file(`assets/minecraft/lang/${languageCode}.json`, langJson);
     }
-    zip.file('pack.mcmeta', JSON.stringify(packMeta, null, 2));
-    const langJson = JSON.stringify(map, null, 2);
-    zip.file(`assets/minecraft/lang/${languageCode}.json`, langJson);
     packing?.status('正在压缩资源包…');
     const blob = await zip.generateAsync({ type: 'blob' }, (metadata) => {
       if (metadata && typeof metadata.percent === 'number') {
