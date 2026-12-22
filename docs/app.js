@@ -13,6 +13,18 @@ const COMMUNITY_URLS = [
   'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/translations.json',
   'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/translations.json'
 ];
+// 下载页可用语言列表：线上仓库 + CDN 镜像 + 本地开发回退
+const REMOTE_LANGUAGES_URLS = [
+  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/languages.json',
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/languages.json'
+];
+const LOCAL_LANGUAGES_URL = '../data/languages.json';
+const IS_LOCAL_PREVIEW = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+  || location.protocol === 'file:';
+// 本地调试时优先读取仓库 data 目录，避免线上文件未发布时等待远程 404
+const LANGUAGES_URLS = IS_LOCAL_PREVIEW
+  ? [LOCAL_LANGUAGES_URL, ...REMOTE_LANGUAGES_URLS]
+  : [...REMOTE_LANGUAGES_URLS, LOCAL_LANGUAGES_URL];
 const WORKER_BASE = 'https://minegloss-worker.1483644841.workers.dev'; // 仅用于下载计数 + 提交
 const FETCH_TIMEOUT = 12000; // 单次请求超时（毫秒）
 const CACHE_PREFIX = 'minegloss_cache:'; // localStorage 缓存前缀，弱网时兜底
@@ -25,6 +37,7 @@ let allEntries = [];          // 全部条目数据
 let officialEnUsData = {};    // 当前加载的英文原文原始数据
 let officialZhCnData = {};    // 当前加载的标准译文原始数据
 let officialCommunityData = {}; // 当前加载的社区译名数据库数据
+let downloadLanguages = [];   // 当前加载的下载页可用语言列表
 const uploadedTranslationStates = new Map(); // 隐藏表：记录用户上传的新译名状态（itemKey -> pending/review）
 let customFileEntriesActive = false; // 已通过文件弹窗应用自定义数据时不自动覆盖
 let countMap = new Map();     // itemKey -> 下载次数
@@ -1120,6 +1133,16 @@ async function fetchCommunity() {
   } catch {
     return { community: {} };
   }
+}
+
+// 下载页可用语言列表：从 data/languages.json 加载，失败时回退缓存
+async function fetchLanguages() {
+  try {
+    const data = await loadWithCache('languages', LANGUAGES_URLS, { retries: IS_LOCAL_PREVIEW ? 0 : 1 });
+    const list = Array.isArray(data) ? data : (data && Array.isArray(data.languages) ? data.languages : null);
+    if (list) downloadLanguages = list;
+  } catch {}
+  return downloadLanguages;
 }
 
 // 从 Worker 获取下载计数（失败不影响主流程）
@@ -2565,7 +2588,12 @@ function promptSubmitConfirm(pending) {
       overlay.removeEventListener('click', onOverlay);
       document.removeEventListener('keydown', onKey);
     }
-    function onConfirm() { cleanup(); resolve(true); }
+    function onConfirm() {
+      // 只在点击确定时检测是否存在待提交译名
+      if (!pending.length) { showToast('没有待提交的译名', 'info'); return; }
+      cleanup();
+      resolve(true);
+    }
     function onCancel() { cleanup(); resolve(false); }
     function onOverlay(e) { if (e.target === overlay) onCancel(); }
     function onKey(e) { if (e.key === 'Escape') onCancel(); }
@@ -2631,8 +2659,6 @@ if (brandLogo) {
 }
 
 // ---------- 通用代码编辑组件（可复用：行号 / JSON 高亮 / 当前行 / 滚动同步 / 工具栏） ----------
-const CODE_EDITOR_HIGHLIGHT_MAX_LEN = 120000;
-const CODE_EDITOR_HIGHLIGHT_MAX_LINES = 4000;
 const JSON_CODE_TOKEN_RE = /("(?:\\.|[^"\\])*")([ \t]*:)?|(-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|\b(true|false|null)\b|([{}\[\],:])/g;
 
 // 容错 JSON 词法分析：保留字符串原始内容（不展开 \uXXXX），同时收集非法片段位置
@@ -3033,18 +3059,85 @@ function highlightCodeLine(line, language, errStart = -1, errEnd = -1) {
 }
 
 const CODE_EDITOR_WINDOW_OVERSCAN = 8;
+const CODE_EDITOR_LINE_PROBE_LINES = 512;
 
-function getCodeEditorWindowRange(textarea, lineCount) {
+// 缓存编辑器内部节点引用，避免滚动 / 刷新时反复查询 DOM
+function getCodeEditorEls(textarea) {
   const editor = textarea.closest('.code-editor');
-  const highlightEl = editor?.querySelector('.code-editor-highlight');
-  if (highlightEl) {
-    const cs = getComputedStyle(highlightEl);
-    const lh = parseFloat(cs.lineHeight);
-    if (Number.isFinite(lh) && lh > 0) textarea._codeLineHeight = lh;
+  if (!editor) return null;
+  let els = textarea._codeEls;
+  if (!els || els.editor !== editor) {
+    els = textarea._codeEls = {
+      editor,
+      mainEl: editor.querySelector('.code-editor-main'),
+      highlightEl: editor.querySelector('.code-editor-highlight'),
+      codeEl: editor.querySelector('.code-editor-highlight code'),
+      gutterInner: editor.querySelector('.code-editor-gutter-inner'),
+      activeLineEl: editor.querySelector('.code-editor-active-line'),
+      errorLineEl: editor.querySelector('.code-editor-error-line'),
+      gutterActiveEl: editor.querySelector('.code-editor-gutter-active'),
+      gutterErrorEl: editor.querySelector('.code-editor-gutter-error')
+    };
+  }
+  return els;
+}
+
+// 读取实际排版行高并同步给 CSS 变量，避免行号较大时 1.55em 与浏览器取整行高产生偏差累积
+// 仅在刷新 / 尺寸变化时调用，滚动热路径直接复用缓存值
+function measureCodeEditorLineHeight(textarea) {
+  const els = getCodeEditorEls(textarea);
+  if (!els) return textarea._codeLineHeight || 20;
+  const editor = els.editor;
+  let lh = NaN;
+  // 用固定多行探针的整体高度反推浏览器实际使用的行高，规避计算样式序列化精度不足
+  let probe = els.lineProbe;
+  if (!probe) {
+    probe = document.createElement('div');
+    probe.className = 'code-editor-line-probe';
+    probe.setAttribute('aria-hidden', 'true');
+    probe.textContent = new Array(CODE_EDITOR_LINE_PROBE_LINES).fill('0').join('\n');
+    editor.appendChild(probe);
+    els.lineProbe = probe;
+  }
+  const probeHeight = probe.getBoundingClientRect().height;
+  if (probeHeight > 0) {
+    const measured = probeHeight / CODE_EDITOR_LINE_PROBE_LINES;
+    if (Number.isFinite(measured) && measured > 0) lh = measured;
+  }
+  if (els.highlightEl) {
+    const cs = getComputedStyle(els.highlightEl);
+    if (!(lh > 0)) lh = parseFloat(cs.lineHeight);
     const pt = parseFloat(cs.paddingTop);
     if (Number.isFinite(pt)) textarea._codePadTop = pt;
   }
-  const lineHeight = textarea._codeLineHeight || 20;
+  if (Number.isFinite(lh) && lh > 0) {
+    textarea._codeLineHeight = lh;
+    if (editor._codeLineHeightApplied !== lh) {
+      editor._codeLineHeightApplied = lh;
+      editor.style.setProperty('--code-line-h', `${lh}px`);
+    }
+  }
+  return textarea._codeLineHeight || 20;
+}
+
+function applyCodeEditorIndicatorPositions(textarea, scrollTop) {
+  const els = getCodeEditorEls(textarea);
+  if (!els) return;
+  const padTop = textarea._codePadTop || 0;
+  const lineHeight = textarea._codeLineHeight || 0;
+  const activeY = padTop + (textarea._codeActiveLine || 0) * lineHeight - scrollTop;
+  const errorY = padTop + (textarea._codeErrorLine || 0) * lineHeight - scrollTop;
+  if (textarea._codeIndicatorActiveY === activeY && textarea._codeIndicatorErrorY === errorY) return;
+  textarea._codeIndicatorActiveY = activeY;
+  textarea._codeIndicatorErrorY = errorY;
+  if (els.gutterActiveEl) els.gutterActiveEl.style.transform = `translateY(${activeY}px)`;
+  if (els.activeLineEl) els.activeLineEl.style.transform = `translateY(${activeY}px)`;
+  if (els.gutterErrorEl) els.gutterErrorEl.style.transform = `translateY(${errorY}px)`;
+  if (els.errorLineEl) els.errorLineEl.style.transform = `translateY(${errorY}px)`;
+}
+
+function getCodeEditorWindowRange(textarea, lineCount) {
+  const lineHeight = textarea._codeLineHeight || measureCodeEditorLineHeight(textarea);
   const padTop = textarea._codePadTop || 0;
   const viewH = textarea.clientHeight || 480;
   const scrollTop = textarea.scrollTop || 0;
@@ -3056,26 +3149,31 @@ function getCodeEditorWindowRange(textarea, lineCount) {
   return { start, end, lineHeight };
 }
 
+// 用行首偏移数组代替全文 split，减少每次输入时的字符串与数组分配
+function buildCodeLineStarts(value) {
+  const starts = [0];
+  if (!value) return starts;
+  let pos = -1;
+  while ((pos = value.indexOf('\n', pos + 1)) !== -1) starts.push(pos + 1);
+  return starts;
+}
+
+function getCodeEditorLine(value, starts, lineCount, idx) {
+  const lineStart = starts[idx];
+  const lineEnd = idx + 1 < lineCount ? starts[idx + 1] - 1 : value.length;
+  return value.slice(lineStart, lineEnd);
+}
+
 // 仅渲染视口附近的行，避免大 JSON 在加载 / 整理 / 输入时生成成千上万个节点
 function renderCodeEditorHighlightWindow(textarea, force = false) {
-  const editor = textarea.closest('.code-editor');
-  if (!editor) return;
-  const codeEl = editor.querySelector('.code-editor-highlight code');
+  const els = getCodeEditorEls(textarea);
+  if (!els) return;
+  const editor = els.editor;
+  const codeEl = els.codeEl;
   if (!codeEl) return;
   const value = textarea.value;
-  const lines = textarea._codeLines || (textarea._codeLines = value ? value.split('\n') : ['']);
-  const lineCount = lines.length;
-  const tooLarge = value.length > CODE_EDITOR_HIGHLIGHT_MAX_LEN || lineCount > CODE_EDITOR_HIGHLIGHT_MAX_LINES;
-  if (tooLarge) {
-    if (textarea._codeWindowMode !== 'plain' || codeEl.textContent !== value) {
-      textarea._codeWindowMode = 'plain';
-      textarea._codeWindowStart = 0;
-      textarea._codeWindowEnd = lineCount;
-      codeEl.textContent = value;
-    }
-    return;
-  }
-  textarea._codeWindowMode = 'window';
+  const starts = textarea._codeLineStarts || (textarea._codeLineStarts = buildCodeLineStarts(value));
+  const lineCount = starts.length;
   const language = editor.dataset.language || 'json';
   const { start, end } = getCodeEditorWindowRange(textarea, lineCount);
   const errorInfo = textarea._codeErrorInfo || null;
@@ -3087,9 +3185,19 @@ function renderCodeEditorHighlightWindow(textarea, force = false) {
     || textarea._codeWindowStart !== start
     || textarea._codeWindowEnd !== end;
   if (!windowChanged) return;
+  // 行号层同样只渲染视口附近的行，避免大 JSON 生成超长文本节点
+  if (els.gutterInner
+    && (textarea._codeGutterStart !== start || textarea._codeGutterEnd !== end || textarea._codeGutterTotal !== lineCount)) {
+    const gutterLines = new Array(Math.max(0, end - start));
+    for (let idx = start; idx < end; idx++) gutterLines[idx - start] = String(idx + 1);
+    els.gutterInner.textContent = gutterLines.join('\n');
+    textarea._codeGutterStart = start;
+    textarea._codeGutterEnd = end;
+    textarea._codeGutterTotal = lineCount;
+  }
   const htmlLines = new Array(Math.max(0, end - start));
   for (let idx = start; idx < end; idx++) {
-    const line = lines[idx];
+    const line = getCodeEditorLine(value, starts, lineCount, idx);
     if (idx !== errorLine) {
       htmlLines[idx - start] = highlightCodeLine(line, language);
     } else if (errorInfo.startCol >= line.length) {
@@ -3107,6 +3215,7 @@ function renderCodeEditorHighlightWindow(textarea, force = false) {
 
 // ---------- 代码编辑框撤销历史 ----------
 const CODE_EDITOR_UNDO_LIMIT = 50;
+const CODE_EDITOR_UNDO_MAX_CHARS = 4_000_000;
 const CODE_EDITOR_UNDO_COALESCE_MS = 900;
 
 function updateCodeEditorUndoButton(editor) {
@@ -3119,15 +3228,24 @@ function pushCodeEditorUndoSnapshot(editor) {
   const textarea = editor?.querySelector('textarea');
   if (!textarea) return;
   if (!editor._undoStack) editor._undoStack = [];
-  editor._undoStack.push({
+  const snap = {
     value: textarea.value,
     selectionStart: textarea.selectionStart,
     selectionEnd: textarea.selectionEnd,
     scrollTop: textarea.scrollTop,
     scrollLeft: textarea.scrollLeft,
     extraX: textarea._codeExtraX || 0
-  });
-  if (editor._undoStack.length > CODE_EDITOR_UNDO_LIMIT) editor._undoStack.shift();
+  };
+  editor._undoStack.push(snap);
+  editor._undoChars = (editor._undoChars || 0) + snap.value.length;
+  while (editor._undoStack.length > CODE_EDITOR_UNDO_LIMIT) {
+    const removed = editor._undoStack.shift();
+    editor._undoChars -= removed.value.length;
+  }
+  while (editor._undoStack.length > 1 && editor._undoChars > CODE_EDITOR_UNDO_MAX_CHARS) {
+    const removed = editor._undoStack.shift();
+    editor._undoChars -= removed.value.length;
+  }
   updateCodeEditorUndoButton(editor);
 }
 
@@ -3144,6 +3262,7 @@ function recordCodeEditorUndo(editor) {
 function resetCodeEditorUndo(editor) {
   if (!editor) return;
   editor._undoStack = [];
+  editor._undoChars = 0;
   editor._undoLastGroup = '';
   editor._undoLastTime = 0;
   updateCodeEditorUndoButton(editor);
@@ -3162,6 +3281,7 @@ function undoCodeEditor(editor) {
   const stack = editor?._undoStack;
   if (!textarea || !stack || !stack.length) return false;
   const snap = stack.pop();
+  editor._undoChars = Math.max(0, (editor._undoChars || 0) - snap.value.length);
   editor._undoApplying = true;
   editor._undoLastGroup = '';
   editor._undoLastTime = 0;
@@ -3181,8 +3301,8 @@ function undoCodeEditor(editor) {
 }
 
 function syncCodeEditorScroll(textarea) {
-  const editor = textarea.closest('.code-editor');
-  if (!editor) return;
+  const els = getCodeEditorEls(textarea);
+  if (!els) return;
   const scrollTop = textarea.scrollTop;
   const extraX = textarea._codeExtraX || 0;
   const scrollLeft = textarea.scrollLeft + extraX;
@@ -3190,29 +3310,31 @@ function syncCodeEditorScroll(textarea) {
     textarea._codeAppliedExtraX = extraX;
     textarea.style.transform = extraX > 0.5 ? `translateX(${-extraX}px)` : '';
   }
-  const codeEl = editor.querySelector('.code-editor-highlight code');
-  const gutterInner = editor.querySelector('.code-editor-gutter-inner');
-  if (codeEl && textarea._codeWindowMode === 'window' && textarea._codeLines) {
-    const { start, end } = getCodeEditorWindowRange(textarea, textarea._codeLines.length);
+  const codeEl = els.codeEl;
+  const gutterInner = els.gutterInner;
+  if (codeEl && textarea._codeLineStarts) {
+    const { start, end } = getCodeEditorWindowRange(textarea, textarea._codeLineStarts.length);
     if (start !== textarea._codeWindowStart || end !== textarea._codeWindowEnd) {
       renderCodeEditorHighlightWindow(textarea, true);
     }
   }
   // 用 transform 同步高亮层与行号，避免 overflow:hidden 下 scrollTop 同步失效/滞后
-  if (codeEl) {
-    const startLine = textarea._codeWindowMode === 'window' ? (textarea._codeWindowStart || 0) : 0;
-    const yOffset = textarea._codeWindowMode === 'window' ? startLine * (textarea._codeLineHeight || 0) : 0;
-    codeEl.style.transform = `translate(${-scrollLeft}px, ${yOffset - scrollTop}px)`;
-  }
-  if (gutterInner) gutterInner.style.transform = `translateY(${-scrollTop}px)`;
-  editor.style.setProperty('--code-scroll-top', `${scrollTop}px`);
+  const startLine = textarea._codeWindowStart || 0;
+  const yOffset = startLine * (textarea._codeLineHeight || 0);
+  if (codeEl) codeEl.style.transform = `translate(${-scrollLeft}px, ${yOffset - scrollTop}px)`;
+  if (gutterInner) gutterInner.style.transform = `translateY(${yOffset - scrollTop}px)`;
+  applyCodeEditorIndicatorPositions(textarea, scrollTop);
 }
 
 function updateCodeEditorActiveLine(textarea) {
-  const editor = textarea.closest('.code-editor');
-  if (!editor) return;
-  const lineIndex = textarea.value.slice(0, textarea.selectionStart).split('\n').length - 1;
-  editor.style.setProperty('--active-line', String(lineIndex));
+  const value = textarea.value;
+  const pos = textarea.selectionStart;
+  let lineIndex = 0;
+  for (let i = 0; i < pos; i++) {
+    if (value.charCodeAt(i) === 10) lineIndex++;
+  }
+  textarea._codeActiveLine = lineIndex;
+  applyCodeEditorIndicatorPositions(textarea, textarea.scrollTop || 0);
 }
 
 function setCodeEditorError(textarea, error) {
@@ -3221,8 +3343,9 @@ function setCodeEditorError(textarea, error) {
 }
 
 function refreshCodeEditor(textarea) {
-  const editor = textarea.closest('.code-editor');
-  if (!editor) return;
+  const els = getCodeEditorEls(textarea);
+  if (!els) return;
+  const editor = els.editor;
   const value = textarea.value;
   const language = editor.dataset.language || 'json';
   const error = textarea._codeError || null;
@@ -3237,10 +3360,10 @@ function refreshCodeEditor(textarea) {
     const valueChanged = textarea._codeLinesValue !== value;
     if (valueChanged) {
       textarea._codeLinesValue = value;
-      textarea._codeLines = value ? value.split('\n') : [''];
+      textarea._codeLineStarts = buildCodeLineStarts(value);
     }
-    const lines = textarea._codeLines;
-    const lineCount = lines.length;
+    const lineCount = textarea._codeLineStarts.length;
+    const lineCountChanged = textarea._codeGutterLineCount !== lineCount;
     let errorInfo = null;
     if (error) {
       const start = Math.max(0, Math.min(error.index, value.length));
@@ -3260,21 +3383,20 @@ function refreshCodeEditor(textarea) {
     }
     textarea._codeErrorInfo = errorInfo;
     textarea._codeErrorSig = errorSig;
+    textarea._codeErrorLine = errorInfo ? errorInfo.line : 0;
     editor.classList.toggle('has-error', !!error);
-    editor.style.setProperty('--error-line', String(errorInfo ? errorInfo.line : 0));
-    if (valueChanged) {
-      const gutterEl = editor.querySelector('.code-editor-gutter-inner');
-      if (gutterEl) {
-        const gutterLines = new Array(lineCount);
-        for (let i = 0; i < lineCount; i++) gutterLines[i] = String(i + 1);
-        gutterEl.textContent = gutterLines.join('\n');
-      }
+    if (lineCountChanged) {
       editor.style.setProperty('--code-gutter-digits', String(Math.max(2, String(lineCount).length)));
+    }
+    textarea._codeGutterLineCount = lineCount;
+    // 行高只在首次加载、行数变化（行号层重建）或尺寸变化时重新测量
+    if (!textarea._codeLineHeight || lineCountChanged) {
+      measureCodeEditorLineHeight(textarea);
     }
     renderCodeEditorHighlightWindow(textarea, true);
   }
-  syncCodeEditorScroll(textarea);
   updateCodeEditorActiveLine(textarea);
+  syncCodeEditorScroll(textarea);
   if (textarea._codeScrollbarsUpdate) textarea._codeScrollbarsUpdate();
 }
 
@@ -3291,14 +3413,18 @@ function createCodeEditorHorizontalScrollbar(editor, textarea) {
 
   let drag = null;
   let rafId = 0;
+  let metricsCache = null;
+  const invalidateMetrics = () => { metricsCache = null; };
   const metrics = () => {
+    if (metricsCache) return metricsCache;
     const view = textarea.clientWidth;
     const total = Math.max(textarea.scrollWidth, view);
     const nativeMax = Math.max(0, total - view);
     // 横向溢出时额外增加半屏行程，让最长行的行尾可以滑到视口中间
     const extraMax = nativeMax > 0 ? view / 2 : 0;
     const maxOffset = nativeMax + extraMax;
-    return { view, total, nativeMax, extraMax, maxOffset, virtualTotal: view + maxOffset };
+    metricsCache = { view, total, nativeMax, extraMax, maxOffset, virtualTotal: view + maxOffset };
+    return metricsCache;
   };
   const applyOffset = (offset) => {
     const { nativeMax, maxOffset } = metrics();
@@ -3449,7 +3575,10 @@ function createCodeEditorHorizontalScrollbar(editor, textarea) {
   main.addEventListener('touchcancel', endTouchPan, { passive: true });
   main.addEventListener('wheel', cancelFling, { passive: true });
   textarea.addEventListener('scroll', schedule, { passive: true });
-  const ro = new ResizeObserver(schedule);
+  const ro = new ResizeObserver(() => {
+    invalidateMetrics();
+    schedule();
+  });
   ro.observe(textarea);
   ro.observe(main);
   thumb.addEventListener('pointerdown', (e) => {
@@ -3476,6 +3605,7 @@ function createCodeEditorHorizontalScrollbar(editor, textarea) {
   const endDrag = () => { drag = null; };
   thumb.addEventListener('pointerup', endDrag);
   thumb.addEventListener('pointercancel', endDrag);
+  schedule.invalidate = invalidateMetrics;
   return schedule;
 }
 
@@ -3804,18 +3934,21 @@ function initCodeEditor(editor) {
   const textarea = editor.querySelector('textarea');
   if (!textarea) return;
   editor.dataset.codeReady = '1';
+  getCodeEditorEls(textarea);
   // 隐藏原生滚动条，改用覆盖式自制滚动条：风格与列表滚动条一致且不占据内容宽度
+  // 不监听高亮 / 行号层 DOM 变化，滚动条更新统一由 refreshCodeEditor 与滚动事件触发，避免滚动时重复读取布局
   const verticalScrollbar = createOverlayScrollbar(
     () => textarea,
     [textarea],
-    [editor.querySelector('.code-editor-highlight code'), editor.querySelector('.code-editor-gutter-inner')].filter(Boolean),
+    [],
     120,
     '',
-    () => editor.querySelector('.code-editor-main') || textarea
+    () => getCodeEditorEls(textarea)?.mainEl || textarea
   );
   const scheduleHorizontalScrollbar = createCodeEditorHorizontalScrollbar(editor, textarea);
   textarea._codeScrollbarsUpdate = () => {
     verticalScrollbar?.schedule();
+    scheduleHorizontalScrollbar.invalidate?.();
     scheduleHorizontalScrollbar();
   };
   let rafId = 0;
@@ -3840,7 +3973,7 @@ function initCodeEditor(editor) {
       lastScrollLeft = left;
       syncCodeEditorScroll(textarea);
     }
-    if (document.activeElement === textarea || performance.now() < syncUntil) {
+    if (performance.now() < syncUntil) {
       syncRafId = requestAnimationFrame(syncLoop);
     }
   };
@@ -3885,7 +4018,7 @@ function initCodeEditor(editor) {
     syncCodeEditorScroll(textarea);
     ensureSyncLoop(250);
   }, { passive: true });
-  textarea.addEventListener('focus', () => ensureSyncLoop());
+  textarea.addEventListener('focus', () => ensureSyncLoop(250));
   textarea.addEventListener('blur', () => { syncUntil = 0; });
   ['keyup', 'mouseup', 'click', 'focus', 'select'].forEach(ev => {
     textarea.addEventListener(ev, () => updateCodeEditorActiveLine(textarea));
@@ -3896,6 +4029,7 @@ function initCodeEditor(editor) {
     if (windowRafId) return;
     windowRafId = requestAnimationFrame(() => {
       windowRafId = 0;
+      measureCodeEditorLineHeight(textarea);
       renderCodeEditorHighlightWindow(textarea, true);
       syncCodeEditorScroll(textarea);
     });
@@ -4092,6 +4226,8 @@ document.addEventListener('click', (e) => {
 });
 
 // 文件弹窗：选择文件用途、上传/粘贴 JSON、组合生成卡片
+// 提供译名文件当前状态，供下载弹窗的规则列表初始化使用
+let downloadRuleProvider = null;
 const fileBtn = document.getElementById('file-btn');
 const fileModal = document.getElementById('file-modal');
 const fileList = document.getElementById('file-list');
@@ -4168,6 +4304,8 @@ if (fileBtn && fileModal && fileList) {
       const mode = fileModes[record.id];
       const name = escapeHtml(record.name);
       const isBuiltin = record.id === 'english' || record.id === 'standard';
+      const data = getFileData(record);
+      const count = data ? Object.keys(data).length : 0;
       return `<li class="file-item px-box${mode === 'disabled' ? ' is-disabled' : ''}" data-file="${escapeHtml(record.id)}">`
         + '<div class="file-main">'
         + `<div class="file-modes" role="group" aria-label="${name}用途">`
@@ -4180,7 +4318,10 @@ if (fileBtn && fileModal && fileList) {
         + `<span class="file-mode-knob" aria-hidden="true">${FILE_MODE_LABELS[mode] || mode}</span>`
         + '</button>'
         + '</div>'
+        + '<span class="file-title">'
         + `<span class="file-name" data-tip="${name}">${name}</span>`
+        + `<span class="file-count">${count} 条</span>`
+        + '</span>'
         + '</div>'
         + '<div class="file-actions">'
         + (isBuiltin ? '' : `<button type="button" class="file-action-btn" data-action="delete" data-tip="删除" aria-label="删除">${icons.delete}</button>`)
@@ -4307,6 +4448,8 @@ if (fileBtn && fileModal && fileList) {
   fileBtn.addEventListener('click', () => {
     editingFileId = null;
     editingCandidateIdx = null;
+    // 每次打开文件页面都回到列表顶部，避免沿用上次的滚动位置
+    fileList.scrollTop = 0;
     renderFileList();
     showFileView('main');
     fileModal.hidden = false;
@@ -4430,7 +4573,7 @@ if (fileBtn && fileModal && fileList) {
       uploadCandidateScrollbar?.schedule();
       return;
     }
-    uploadCandidatesTitle.textContent = `压缩包内找到 ${uploadState.candidates.length} 个有效 JSON，请选择要解析的文件`;
+    uploadCandidatesTitle.textContent = `压缩包内找到 ${uploadState.candidates.length} 个有效译名文件，请选择要解析的文件`;
     const pencilIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4zM14 6l3 3"/></svg>';
     uploadState.candidates.forEach((cand, idx) => {
       const selected = uploadState.selected === idx;
@@ -4474,7 +4617,7 @@ if (fileBtn && fileModal && fileList) {
     editingFileId = null;
     editingCandidateIdx = idx;
     clearTimeout(pasteValidateTimer);
-    pasteName.value = uploadName.value.trim() || uploadState.filename.replace(/\.(json|zip)$/i, '');
+    pasteName.value = uploadName.value.trim() || uploadState.filename.replace(/\.(json|lang|zip|mcpack)$/i, '');
     const cand = uploadState.candidates[idx];
     let text;
     try {
@@ -4503,6 +4646,22 @@ if (fileBtn && fileModal && fileList) {
     renderUploadCandidates();
   }
 
+  // .lang 为 Minecraft 的 key=value 文本格式，转换为与 JSON 文件一致的字符串键值对象
+  function parseLangText(text) {
+    const data = {};
+    const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/);
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      if (!key) continue;
+      data[key] = line.slice(eq + 1).trim();
+    }
+    return data;
+  }
+
   async function parseUploadedFile(file) {
     const lower = (file.name || '').toLowerCase();
     if (lower.endsWith('.json')) {
@@ -4523,8 +4682,21 @@ if (fileBtn && fileModal && fileList) {
       }
       return { raw: text, data };
     }
-    if (lower.endsWith('.zip')) {
-      if (typeof JSZip === 'undefined') throw new Error('JSZip 未加载，无法解析 zip 文件');
+    if (lower.endsWith('.lang')) {
+      let text;
+      try {
+        text = await file.text();
+      } catch (err) {
+        throw new Error('读取文件失败：' + err.message);
+      }
+      const data = parseLangText(text);
+      if (!isTranslationObject(data)) {
+        throw new Error('该 .lang 文件中未找到有效的译名条目');
+      }
+      return { raw: JSON.stringify(data, null, 2), data };
+    }
+    if (lower.endsWith('.zip') || lower.endsWith('.mcpack')) {
+      if (typeof JSZip === 'undefined') throw new Error('JSZip 未加载，无法解析压缩包文件');
       let zip;
       try {
         zip = await JSZip.loadAsync(await file.arrayBuffer());
@@ -4533,16 +4705,25 @@ if (fileBtn && fileModal && fileList) {
       }
       const candidates = [];
       for (const [path, entry] of Object.entries(zip.files)) {
-        if (entry.dir || !path.toLowerCase().endsWith('.json')) continue;
+        if (entry.dir) continue;
+        const lowerPath = path.toLowerCase();
+        const isJson = lowerPath.endsWith('.json');
+        const isLang = lowerPath.endsWith('.lang');
+        if (!isJson && !isLang) continue;
         let text;
         try { text = await entry.async('string'); } catch { continue; }
-        let data;
-        try { data = JSON.parse(text); } catch { continue; }
-        if (isTranslationObject(data)) candidates.push({ path, raw: text, data });
+        if (isJson) {
+          let data;
+          try { data = JSON.parse(text); } catch { continue; }
+          if (isTranslationObject(data)) candidates.push({ path, raw: text, data });
+        } else {
+          const data = parseLangText(text);
+          if (isTranslationObject(data)) candidates.push({ path, raw: JSON.stringify(data, null, 2), data });
+        }
       }
       return { candidates };
     }
-    throw new Error('仅支持上传 .json 或 .zip 文件');
+    throw new Error('仅支持上传 .json、.lang、.zip 或 .mcpack 文件');
   }
 
   // ---------- 上传文件 ----------
@@ -4559,7 +4740,7 @@ if (fileBtn && fileModal && fileList) {
       data: null,
       raw: null
     };
-    uploadName.value = file.name.replace(/\.(json|zip)$/i, '');
+    uploadName.value = file.name.replace(/\.(json|lang|zip|mcpack)$/i, '');
     uploadCandidates.hidden = false;
     uploadCandidatesTitle.textContent = '正在解析文件…';
     uploadCandidateList.innerHTML = '';
@@ -4573,7 +4754,7 @@ if (fileBtn && fileModal && fileList) {
       if (candidates.length) {
         selectUploadCandidate(0); // 可用 JSON 默认选中第一项
       } else {
-        const msg = '压缩包内未找到符合译名文件标准的 JSON';
+        const msg = '压缩包内未找到符合译名文件标准的 JSON 或 LANG 文件';
         setUploadError(msg);
         renderUploadCandidates();
         showToast(msg, 'error');
@@ -4601,7 +4782,7 @@ if (fileBtn && fileModal && fileList) {
     const name = uploadName.value.trim();
     if (!name) { setUploadError('请输入文件名称'); uploadName.focus(); return; }
     if (!uploadState.data || uploadState.raw == null) {
-      setUploadError(uploadState.candidates.length > 1 ? '请选择要解析的 JSON 文件' : '文件尚未成功解析，请重新上传');
+      setUploadError(uploadState.candidates.length > 1 ? '请选择要解析的译名文件' : '文件尚未成功解析，请重新上传');
       return;
     }
     let data;
@@ -4626,16 +4807,30 @@ if (fileBtn && fileModal && fileList) {
     pasteStatus.classList.toggle('is-ok', !!isOk);
   }
 
+  let pasteValidationCacheValue = null;
+  let pasteValidationCacheResult = null;
+
   function analyzePasteContent() {
     const text = pasteCode.value;
+    if (pasteValidationCacheResult && pasteValidationCacheValue === text) {
+      return pasteValidationCacheResult;
+    }
+    const result = analyzePasteContentUncached(text);
+    pasteValidationCacheValue = text;
+    pasteValidationCacheResult = result;
+    return result;
+  }
+
+  // 先尝试原生 JSON.parse，仅解析失败时才执行全量词法分析以生成友好错误提示
+  function analyzePasteContentUncached(text) {
     if (!text.trim()) return { empty: true, errors: [], data: null };
-    const analysis = analyzeJsonCode(text);
-    let errors = analysis.errors;
     let data = null;
-    if (!errors.length) {
-      try {
-        data = JSON.parse(text);
-      } catch (err) {
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      const analysis = analyzeJsonCode(text);
+      let errors = analysis.errors;
+      if (!errors.length) {
         const index = extractJsonErrorIndex(err.message, text);
         errors = [{
           index,
@@ -4643,15 +4838,20 @@ if (fileBtn && fileModal && fileList) {
           message: 'JSON 格式错误：' + err.message
         }];
       }
-      if (!errors.length && !isTranslationObject(data)) {
-        const firstTok = analysis.tokens[0];
-        const index = firstTok ? firstTok.start : 0;
-        const end = firstTok ? firstTok.end : Math.min(text.length, 1);
-        errors = [{ index, end, message: 'JSON 顶层需为对象，且所有值都必须是字符串' }];
-        data = null;
-      }
+      return { empty: false, errors, data: null };
     }
-    return { empty: false, errors, data };
+    if (!isTranslationObject(data)) {
+      const analysis = analyzeJsonCode(text);
+      const firstTok = analysis.tokens[0];
+      const index = firstTok ? firstTok.start : 0;
+      const end = firstTok ? firstTok.end : Math.min(text.length, 1);
+      return {
+        empty: false,
+        errors: [{ index, end, message: 'JSON 顶层需为对象，且所有值都必须是字符串' }],
+        data: null
+      };
+    }
+    return { empty: false, errors: [], data };
   }
 
   function applyPasteResult(result) {
@@ -4971,6 +5171,18 @@ if (fileBtn && fileModal && fileList) {
 
   applyBtn.addEventListener('click', applyFileSelection);
 
+  downloadRuleProvider = () => fileRecords.map(record => {
+    const data = getFileData(record) || {};
+    return {
+      id: record.id,
+      name: record.name,
+      count: Object.keys(data).length,
+      data,
+      // 原文 / 译文对应规则「隐藏」，禁用对应规则「禁用」
+      rule: fileModes[record.id] === 'disabled' ? 'disabled' : 'hidden'
+    };
+  });
+
   renderFileList();
 }
 
@@ -4989,8 +5201,6 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
       pending.push({ id: e.id, translation: c.translation });
     }
   }
-  if (!pending.length) { showToast('没有待提交的译名', 'info'); return; }
-
   const confirmed = await promptSubmitConfirm(pending);
   if (!confirmed) return;
 
@@ -5033,19 +5243,362 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
   btn.disabled = false;
 });
 
+// 下载页高级选项：规则五档状态（覆盖 / 补位 / 空置 / 隐藏 / 禁用）
+const DOWNLOAD_RULE_MODES = ['overwrite', 'fill', 'blank', 'hidden', 'disabled'];
+const DOWNLOAD_RULE_LABELS = {
+  overwrite: '覆盖',
+  fill: '补位',
+  blank: '空置',
+  hidden: '隐藏',
+  disabled: '禁用'
+};
+const downloadRuleListEl = document.getElementById('rule-list');
+const downloadRuleScrollbar = downloadRuleListEl
+  ? createOverlayScrollbar(() => downloadRuleListEl, [downloadRuleListEl], [downloadRuleListEl], 115, 'overlay-scrollbar--rule-list')
+  : null;
+const downloadLangMenuEl = document.getElementById('lang-menu');
+const downloadLangScrollbar = downloadLangMenuEl
+  ? createOverlayScrollbar(() => downloadLangMenuEl, [downloadLangMenuEl], [downloadLangMenuEl], 118)
+  : null;
+
+// 可用语言列表（来源：Minecraft Wiki「语言」页面「可用语言」章节）
+// 每项：[实际使用代码, 名称, 语言, 版本标志(1=仅Java版 2=仅基岩版 3=两者皆有), 基岩版代码(可选)]
+const DOWNLOAD_LANGUAGE_DEFAULT = { code: 'zh_cn', name: '简体中文 (中国大陆)' };
+
+// 按当前版本在语言列表中查找代码对应的语言条目
+function findDownloadLanguageByCode(code, edition) {
+  if (!code) return null;
+  const isBedrock = edition === 'bedrock';
+  for (const entry of downloadLanguages) {
+    const supported = isBedrock ? entry.bedrock : entry.java;
+    if (!supported) continue;
+    const effectiveCode = isBedrock && entry.bedrockCode ? entry.bedrockCode : entry.code;
+    if (effectiveCode === code) return entry;
+  }
+  return null;
+}
+
+// 拆分语言名称：去掉最后一个完整英文括号，括号内内容作为 region
+function splitLanguageName(raw) {
+  const text = String(raw || '').trim();
+  const stack = [];
+  let lastOpen = -1;
+  let lastClose = -1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(') {
+      stack.push(i);
+    } else if (ch === ')' && stack.length) {
+      lastOpen = stack.pop();
+      lastClose = i;
+    }
+  }
+  if (lastOpen >= 0 && lastClose > lastOpen) {
+    return {
+      name: (text.slice(0, lastOpen) + text.slice(lastClose + 1)).trim(),
+      region: text.slice(lastOpen + 1, lastClose).trim()
+    };
+  }
+  return { name: text, region: '' };
+}
+
+// 按规则列表由上到下生成下载用的键值表
+// selectionKeys 为用户已选译名的 itemKey 集合；rules 中每项包含 rule 与 data
+function buildDownloadLanguageMap(selectionKeys, rules) {
+  // 使用 null 原型对象避免原型链干扰，逐模式专用循环减少分支与中间数组分配
+  const map = Object.create(null);
+  const userSelected = new Set();
+  for (const k of selectionKeys) {
+    const idx = k.indexOf('\0');
+    const entryId = k.slice(0, idx);
+    const translation = k.slice(idx + 1);
+    map[entryId] = translation;
+    userSelected.add(entryId);
+  }
+  for (let i = 0; i < (rules || []).length; i++) {
+    const rule = rules[i];
+    const mode = rule.rule;
+    if (mode === 'disabled' || !rule.data) continue;
+    const data = rule.data;
+    if (mode === 'overwrite') {
+      // 覆盖：无论用户是否已选，都改为此文件的译名
+      for (const key in data) {
+        const value = data[key];
+        if (typeof value === 'string') map[key] = value;
+      }
+    } else if (mode === 'fill') {
+      // 补位：用户未选择时使用此文件的译名
+      for (const key in data) {
+        if (userSelected.has(key)) continue;
+        const value = data[key];
+        if (typeof value === 'string') map[key] = value;
+      }
+    } else if (mode === 'blank') {
+      // 空置：用户未选择时写为空字符串
+      for (const key in data) {
+        if (userSelected.has(key) || typeof data[key] !== 'string') continue;
+        map[key] = '';
+      }
+    } else if (mode === 'hidden') {
+      // 隐藏：用户未选择时不写入此键
+      for (const key in data) {
+        if (userSelected.has(key) || typeof data[key] !== 'string') continue;
+        if (key in map) delete map[key];
+      }
+    }
+  }
+  return map;
+}
+
 // 下载前弹窗：填写 zip 文件名（必填）与描述（可选），取消返回 null
 function promptDownloadOptions() {
   const overlay = document.getElementById('download-modal');
+  const modalCard = overlay.querySelector('.download-modal');
   const nameInput = document.getElementById('zip-name-input');
   const descInput = document.getElementById('zip-desc-input');
   const error = document.getElementById('zip-name-error');
   const confirmBtn = document.getElementById('download-confirm');
   const cancelBtn = document.getElementById('download-cancel');
+  const advancedToggle = document.getElementById('download-advanced-toggle');
+  const advancedSection = document.getElementById('download-advanced');
+  const langCodeInput = document.getElementById('zip-lang-code');
+  const langNameInput = document.getElementById('zip-lang-name');
+  const langPicker = document.getElementById('lang-picker');
+  const langTrigger = document.getElementById('lang-picker-trigger');
+  const langMenu = document.getElementById('lang-menu');
+  const ruleList = downloadRuleListEl;
+  const editionSwitch = document.getElementById('download-edition-switch');
+
+  let edition = 'java';
+  let rules = downloadRuleProvider ? downloadRuleProvider() : [];
+
+  function getLanguageCodeForEdition(entry) {
+    return edition === 'bedrock' && entry.bedrockCode ? entry.bedrockCode : entry.code;
+  }
+
+  function findLanguageByCode(code) {
+    return findDownloadLanguageByCode(code, edition);
+  }
+
+  // 左侧代码仅允许小写字母与下划线；与列表匹配时立即同步右侧名称
+  function syncLanguageNameFromCode() {
+    if (!langCodeInput) return;
+    const raw = langCodeInput.value;
+    const cleaned = raw.toLowerCase().replace(/[^a-z_]/g, '');
+    if (cleaned !== raw) {
+      const caret = typeof langCodeInput.selectionStart === 'number' ? langCodeInput.selectionStart : raw.length;
+      const keptBefore = raw.slice(0, caret).toLowerCase().replace(/[^a-z_]/g, '').length;
+      langCodeInput.value = cleaned;
+      const nextCaret = Math.min(cleaned.length, keptBefore);
+      try { langCodeInput.setSelectionRange(nextCaret, nextCaret); } catch {}
+    }
+    const matched = findLanguageByCode(langCodeInput.value);
+    if (matched && langNameInput) {
+      const targetName = matched.name || '';
+      if (langNameInput.value !== targetName) langNameInput.value = targetName;
+    }
+  }
+
+  function renderLanguageOptions() {
+    if (!langMenu) return;
+    const currentCode = langCodeInput ? langCodeInput.value.trim() : '';
+    const currentName = langNameInput ? langNameInput.value.trim() : '';
+    const list = [];
+    for (const entry of downloadLanguages) {
+      const supported = edition === 'bedrock' ? entry.bedrock : entry.java;
+      if (!supported) continue;
+      list.push({
+        code: getLanguageCodeForEdition(entry),
+        name: entry.name || '',
+        zh: entry.language || ''
+      });
+    }
+    // 按语言代码升序排列，与左侧代码列对应
+    list.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+    const html = [];
+    for (const item of list) {
+      const code = item.code;
+      const name = item.name;
+      const selected = code === currentCode && name === currentName;
+      html.push(
+        `<button type="button" class="lang-option${selected ? ' is-active' : ''}" role="option" aria-selected="${selected}" data-code="${escapeHtml(code)}" data-name="${escapeHtml(name)}" data-tip="${escapeHtml(item.zh)}">`
+        + `<span class="lang-option-code">${escapeHtml(code)}</span>`
+        + `<span class="lang-option-name">${escapeHtml(name)}</span>`
+        + '</button>'
+      );
+    }
+    langMenu.innerHTML = html.join('') || '<p class="lang-empty">当前版本没有可用语言</p>';
+    downloadLangScrollbar?.schedule();
+  }
+
+  function setLangMenuOpen(open) {
+    if (!langPicker || !langTrigger || !langMenu) return;
+    if (open) {
+      renderLanguageOptions();
+      if (!downloadLanguages.length) {
+        fetchLanguages().then(() => {
+          if (langMenu && !langMenu.hidden) renderLanguageOptions();
+        });
+      }
+    }
+    langPicker.classList.toggle('open', open);
+    langTrigger.setAttribute('aria-expanded', String(open));
+    langMenu.hidden = !open;
+    document.body.classList.toggle('lang-menu-open', open);
+    if (open) {
+      requestAnimationFrame(() => downloadLangScrollbar?.schedule());
+    } else {
+      downloadLangScrollbar?.schedule();
+      downloadRuleScrollbar?.schedule();
+    }
+  }
+
+  function onLangTriggerClick() {
+    const open = !langPicker?.classList.contains('open');
+    if (open) closeDropdowns(langPicker);
+    setLangMenuOpen(open);
+  }
+
+  function onLangMenuClick(e) {
+    const option = e.target.closest?.('.lang-option');
+    if (!option) return;
+    if (langCodeInput) langCodeInput.value = option.dataset.code || '';
+    if (langNameInput) langNameInput.value = option.dataset.name || '';
+    setLangMenuOpen(false);
+    hideTip();
+  }
+
+  function onLangKeyCapture(e) {
+    if (e.key !== 'Escape' || !langPicker?.classList.contains('open')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setLangMenuOpen(false);
+  }
+
+  function setEdition(next) {
+    edition = next === 'bedrock' ? 'bedrock' : 'java';
+    // 切换版本时重置语言代码与名称
+    if (langCodeInput) langCodeInput.value = DOWNLOAD_LANGUAGE_DEFAULT.code;
+    if (langNameInput) langNameInput.value = DOWNLOAD_LANGUAGE_DEFAULT.name;
+    setLangMenuOpen(false);
+    const label = edition === 'bedrock' ? '基岩版' : 'Java版';
+    if (!editionSwitch) return;
+    editionSwitch.dataset.mode = edition;
+    editionSwitch.setAttribute('aria-label', `切换版本，当前：${label}`);
+    const knob = editionSwitch.querySelector('.file-mode-knob');
+    if (knob) knob.textContent = label;
+  }
+
+  function renderRules() {
+    if (!ruleList) return;
+    const scrollTop = ruleList.scrollTop;
+    const icons = {
+      up: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+      down: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M6 13l6 6 6-6"/></svg>'
+    };
+    const labelsHtml = DOWNLOAD_RULE_MODES
+      .map(mode => `<span class="rule-mode-label">${DOWNLOAD_RULE_LABELS[mode]}</span>`)
+      .join('');
+    ruleList.innerHTML = rules.map((rule, idx) => {
+      const mode = DOWNLOAD_RULE_MODES.includes(rule.rule) ? rule.rule : 'hidden';
+      const label = DOWNLOAD_RULE_LABELS[mode];
+      const name = escapeHtml(rule.name);
+      return `<li class="file-item rule-item px-box${mode === 'disabled' ? ' is-disabled' : ''}" data-rule-id="${escapeHtml(rule.id)}">`
+        + '<div class="file-main">'
+        + '<div class="file-modes rule-modes">'
+        + `<button type="button" class="rule-mode-switch" data-mode="${mode}" data-no-tip aria-label="切换规则，当前：${label}">`
+        + `<span class="rule-mode-track" aria-hidden="true">${labelsHtml}</span>`
+        + `<span class="rule-mode-knob" aria-hidden="true">${label}</span>`
+        + '</button>'
+        + '</div>'
+        + '<span class="file-title">'
+        + `<span class="file-name" data-tip="${name}">${name}</span>`
+        + `<span class="file-count">${rule.count} 条</span>`
+        + '</span>'
+        + '</div>'
+        + '<div class="file-actions">'
+        + `<button type="button" class="file-action-btn" data-rule-action="up" data-tip="上移" aria-label="上移"${idx === 0 ? ' disabled' : ''}>${icons.up}</button>`
+        + `<button type="button" class="file-action-btn" data-rule-action="down" data-tip="下移" aria-label="下移"${idx === rules.length - 1 ? ' disabled' : ''}>${icons.down}</button>`
+        + '</div></li>';
+    }).join('');
+    ruleList.scrollTop = scrollTop;
+    downloadRuleScrollbar?.schedule();
+  }
+
+  function setAdvanced(open) {
+    if (advancedToggle) advancedToggle.setAttribute('aria-expanded', String(open));
+    if (advancedSection) advancedSection.hidden = !open;
+    modalCard?.classList.toggle('is-advanced', open);
+    if (!open) setLangMenuOpen(false);
+    if (open) {
+      renderRules();
+      requestAnimationFrame(() => downloadRuleScrollbar?.schedule());
+    }
+  }
+
+  function onAdvancedToggle() {
+    const expanded = advancedToggle?.getAttribute('aria-expanded') === 'true';
+    setAdvanced(!expanded);
+  }
+
+  function onEditionClick(e) {
+    if (!editionSwitch) return;
+    let next = edition;
+    if (!e.detail) {
+      next = edition === 'java' ? 'bedrock' : 'java';
+    } else {
+      const rect = editionSwitch.getBoundingClientRect();
+      const pos = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / rect.width));
+      next = pos < 0.5 ? 'java' : 'bedrock';
+    }
+    if (next !== edition) setEdition(next);
+  }
+
+  function onRuleListClick(e) {
+    const actionBtn = e.target.closest('.file-action-btn');
+    if (actionBtn) {
+      const item = actionBtn.closest('.rule-item');
+      const idx = item ? rules.findIndex(r => r.id === item.dataset.ruleId) : -1;
+      if (idx < 0) return;
+      const target = idx + (actionBtn.dataset.ruleAction === 'up' ? -1 : 1);
+      if (target < 0 || target >= rules.length) return;
+      [rules[idx], rules[target]] = [rules[target], rules[idx]];
+      renderRules();
+      return;
+    }
+    const sw = e.target.closest('.rule-mode-switch');
+    if (!sw) return;
+    const item = sw.closest('.rule-item');
+    const idx = item ? rules.findIndex(r => r.id === item.dataset.ruleId) : -1;
+    if (idx < 0) return;
+    const current = sw.dataset.mode;
+    let next = current;
+    if (!e.detail) {
+      next = DOWNLOAD_RULE_MODES[(DOWNLOAD_RULE_MODES.indexOf(current) + 1) % DOWNLOAD_RULE_MODES.length];
+    } else {
+      const rect = sw.getBoundingClientRect();
+      const pos = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / rect.width));
+      next = DOWNLOAD_RULE_MODES[Math.floor(pos * DOWNLOAD_RULE_MODES.length)];
+    }
+    if (next === current) return;
+    rules[idx].rule = next;
+    const label = DOWNLOAD_RULE_LABELS[next];
+    sw.dataset.mode = next;
+    sw.setAttribute('aria-label', `切换规则，当前：${label}`);
+    const knob = sw.querySelector('.rule-mode-knob');
+    if (knob) knob.textContent = label;
+    item.classList.toggle('is-disabled', next === 'disabled');
+  }
 
   nameInput.value = '';
   descInput.value = '';
   error.hidden = true;
+  setEdition('java');
+  setAdvanced(false);
+  renderRules();
+  if (langPicker) dropdownClosers.set(langPicker, () => setLangMenuOpen(false));
   overlay.hidden = false;
+  downloadRuleScrollbar?.schedule();
   nameInput.focus();
   nameInput.select();
 
@@ -5056,51 +5609,145 @@ function promptDownloadOptions() {
       cancelBtn.removeEventListener('click', onCancel);
       overlay.removeEventListener('click', onOverlay);
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onLangKeyCapture, true);
+      advancedToggle?.removeEventListener('click', onAdvancedToggle);
+      editionSwitch?.removeEventListener('click', onEditionClick);
+      ruleList?.removeEventListener('click', onRuleListClick);
+      langTrigger?.removeEventListener('click', onLangTriggerClick);
+      langMenu?.removeEventListener('click', onLangMenuClick);
+      langCodeInput?.removeEventListener('input', syncLanguageNameFromCode);
+      if (langPicker) dropdownClosers.delete(langPicker);
+      setLangMenuOpen(false);
+      document.body.classList.remove('lang-menu-open');
+      hideTip();
     }
     function onConfirm() {
       // 去掉用户可能输入的 .zip 后缀，统一由程序补全
       const name = nameInput.value.trim().replace(/\.zip$/i, '');
-      if (!name) { error.hidden = false; nameInput.focus(); return; }
+      if (!name) {
+        error.textContent = '文件名不能为空';
+        error.hidden = false;
+        nameInput.focus();
+        return;
+      }
       const description = descInput.value.trim();
+      const languageCode = langCodeInput ? langCodeInput.value.trim() : DOWNLOAD_LANGUAGE_DEFAULT.code;
+      const languageName = langNameInput ? langNameInput.value.trim() : '';
+      if (!languageCode) {
+        error.textContent = '语言代码不能为空';
+        error.hidden = false;
+        setAdvanced(true);
+        langCodeInput?.focus();
+        return;
+      }
+      if (!languageName) {
+        error.textContent = '语言名称不能为空';
+        error.hidden = false;
+        setAdvanced(true);
+        langNameInput?.focus();
+        return;
+      }
       cleanup();
-      resolve({ name: name + '.zip', description });
+      resolve({
+        name: name + '.zip',
+        description,
+        edition,
+        languageCode,
+        languageName,
+        rules: rules.map(rule => ({ ...rule }))
+      });
     }
     function onCancel() { cleanup(); resolve(null); }
     function onOverlay(e) { if (e.target === overlay) onCancel(); }
     function onKey(e) {
       if (e.key === 'Escape') { onCancel(); }
-      else if (e.key === 'Enter') { onConfirm(); }
+      else if (e.key === 'Enter') {
+        // 焦点在按钮上时交给按钮自身的 Enter 行为，避免误触发下载
+        if (e.target instanceof Element && e.target.closest('button, ore-button')) return;
+        onConfirm();
+      }
     }
     confirmBtn.addEventListener('click', onConfirm);
     cancelBtn.addEventListener('click', onCancel);
     overlay.addEventListener('click', onOverlay);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onLangKeyCapture, true);
+    advancedToggle?.addEventListener('click', onAdvancedToggle);
+    editionSwitch?.addEventListener('click', onEditionClick);
+    ruleList?.addEventListener('click', onRuleListClick);
+    langTrigger?.addEventListener('click', onLangTriggerClick);
+    langMenu?.addEventListener('click', onLangMenuClick);
+    langCodeInput?.addEventListener('input', syncLanguageNameFromCode);
   });
+}
+
+// 打包进度弹窗：显示当前进度与已用时间
+function createPackingProgress() {
+  const overlay = document.getElementById('packing-modal');
+  if (!overlay) return null;
+  const statusEl = document.getElementById('packing-status');
+  const barEl = document.getElementById('packing-bar');
+  const fillEl = document.getElementById('packing-fill');
+  const timeEl = document.getElementById('packing-time');
+  const startedAt = performance.now();
+  if (statusEl) statusEl.textContent = '正在准备打包…';
+  if (fillEl) fillEl.style.width = '0%';
+  if (barEl) barEl.setAttribute('aria-valuenow', '0');
+  if (timeEl) timeEl.textContent = '已用时 0 秒';
+  overlay.hidden = false;
+  const updateTime = () => {
+    if (!timeEl) return;
+    const seconds = Math.floor((performance.now() - startedAt) / 1000);
+    timeEl.textContent = `已用时 ${seconds} 秒`;
+  };
+  const timer = setInterval(updateTime, 200);
+  return {
+    status(text) {
+      if (statusEl) statusEl.textContent = text;
+    },
+    percent(value) {
+      const percent = Math.max(0, Math.min(100, Math.round(value)));
+      if (statusEl) statusEl.textContent = `正在打包… ${percent}%`;
+      if (fillEl) fillEl.style.width = `${percent}%`;
+      if (barEl) barEl.setAttribute('aria-valuenow', String(percent));
+    },
+    close() {
+      clearInterval(timer);
+      updateTime();
+      overlay.hidden = true;
+    }
+  };
 }
 
 // 打包下载：生成资源包 zip（pack.mcmeta + zh_cn.json）+ 计数
 document.getElementById('download-btn').addEventListener('click', async () => {
-  const selected = Array.from(selectedSet).map(k => {
-    const idx = k.indexOf('\0');
-    return { entry_id: k.slice(0, idx), translation: k.slice(idx + 1) };
-  });
-  if (!selected.length) { showToast('请先选择译名', 'info'); return; }
-
   const options = await promptDownloadOptions();
   if (!options) return;
 
-  const map = {};
+  // 下载内容生成：先放入用户已选择的译名，再按规则列表由上到下逐文件处理
   const items = [];
-  for (const { entry_id, translation } of selected) {
-    map[entry_id] = translation;
-    items.push({ entry_id, translation });
+  for (const k of selectedSet) {
+    const idx = k.indexOf('\0');
+    items.push({ entry_id: k.slice(0, idx), translation: k.slice(idx + 1) });
   }
+  const map = buildDownloadLanguageMap(selectedSet, options.rules || []);
+  if (Object.keys(map).length === 0) {
+    showToast('打包内容为空，无法下载', 'info');
+    return;
+  }
+
+  if (typeof JSZip === 'undefined') { showToast('JSZip 未加载', 'error'); return; }
+
+  const packing = createPackingProgress();
+  // 等待一帧确保进度弹窗完成绘制，再执行可能阻塞主线程的打包操作
+  await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
   // 生成资源包 zip
   try {
-    if (typeof JSZip === 'undefined') { showToast('JSZip 未加载', 'error'); return; }
     const zip = new JSZip();
-    zip.file('pack.mcmeta', JSON.stringify({
+    packing?.status('正在生成译名内容…');
+    const languageCode = options.languageCode || DOWNLOAD_LANGUAGE_DEFAULT.code;
+    const packMeta = {
       pack: {
         pack_format: 42,
         supported_formats: [16, 999],
@@ -5108,9 +5755,24 @@ document.getElementById('download-btn').addEventListener('click', async () => {
         max_format: [999],
         description: options.description
       }
-    }, null, 2));
-    zip.file('assets/minecraft/lang/zh_cn.json', JSON.stringify(map, null, 2));
-    const blob = await zip.generateAsync({ type: 'blob' });
+    };
+    // 语言代码不在当前版本可用语言列表中时，在 pack.mcmeta 中补充语言信息
+    if (!findDownloadLanguageByCode(languageCode, options.edition)) {
+      const { name, region } = splitLanguageName(options.languageName || '');
+      packMeta.language = {
+        [languageCode]: { name, region }
+      };
+    }
+    zip.file('pack.mcmeta', JSON.stringify(packMeta, null, 2));
+    const langJson = JSON.stringify(map, null, 2);
+    zip.file(`assets/minecraft/lang/${languageCode}.json`, langJson);
+    packing?.status('正在压缩资源包…');
+    const blob = await zip.generateAsync({ type: 'blob' }, (metadata) => {
+      if (metadata && typeof metadata.percent === 'number') {
+        packing?.percent(metadata.percent);
+      }
+    });
+    packing?.close();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -5121,6 +5783,7 @@ document.getElementById('download-btn').addEventListener('click', async () => {
     URL.revokeObjectURL(url);
     showToast(`下载成功：${options.name}`, 'success');
   } catch (err) {
+    packing?.close();
     showToast('生成 zip 失败：' + err.message, 'error');
     return;
   }
@@ -5730,4 +6393,5 @@ if (loadRetryBtn) {
 }
 
 refreshData();
+fetchLanguages();
 startRefreshTimer();

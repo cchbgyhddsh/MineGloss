@@ -643,7 +643,8 @@ html[data-theme="light"] ore-radio[checked]:not([disabled], [form-disabled]) {
 }
 
 /* 文件用途开关的边框与滑轨底色在亮色主题下改用暖色系，与浅色卡片协调 */
-html[data-theme="light"] .file-mode-switch {
+html[data-theme="light"] .file-mode-switch,
+html[data-theme="light"] .rule-mode-switch {
   --mode-track-border: #9a917f;
   --mode-track-bg: #e2dacd;
   --mode-track-highlight: #f2ece2;
@@ -1936,8 +1937,15 @@ html.keyboard-open .auto-panel {
   align-items: center;
   gap: 0.45rem;
 }
-.file-name {
+.file-title {
   flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.file-name {
+  flex: 0 1 auto;
   min-width: 0;
   font-size: 0.85rem;
   font-weight: 700;
@@ -1945,6 +1953,12 @@ html.keyboard-open .auto-panel {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.file-count {
+  flex: none;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 .file-actions {
   flex: none;
@@ -2105,6 +2119,9 @@ html.keyboard-open .auto-panel {
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
+.file-item.is-disabled .file-count {
+  color: var(--text-faint);
+}
 .file-list.denied { animation: ms-deny 0.3s ease; }
 .file-view {
   flex: 1 1 auto;
@@ -2231,6 +2248,382 @@ html.keyboard-open .auto-panel {
   flex: 1 1 auto;
   min-height: 0;
 }
+/* ---------- 下载资源包弹窗 ---------- */
+.download-modal {
+  max-width: 420px;
+  max-height: calc(100vh - 2.5rem);
+  max-height: calc(100dvh - 2.5rem);
+  display: flex;
+  flex-direction: column;
+  transition: max-width 0.18s ease;
+}
+.download-modal.is-advanced { max-width: 600px; }
+.download-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+.download-head h3 { margin: 0; }
+.download-advanced-btn {
+  --px-w: 2px;
+  --px-border: var(--border-light);
+  --px-fill: var(--panel-2);
+  --px-inset:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.08),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.35);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.6rem;
+  color: #000000;
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.12s ease, color 0.15s ease;
+}
+html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
+.download-advanced-btn:hover { filter: brightness(1.08); }
+.download-advanced-btn:active { filter: brightness(0.94); }
+.download-advanced-btn[aria-expanded="true"] {
+  --px-border: var(--accent-border);
+  --px-fill: var(--accent-soft);
+}
+.download-advanced-arrow {
+  flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  display: block;
+  transition: transform 0.15s ease;
+}
+.download-advanced-btn[aria-expanded="true"] .download-advanced-arrow { transform: rotate(180deg); }
+.download-advanced {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.download-advanced[hidden] { display: none; }
+.rule-section {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0.7rem;
+}
+.rule-section-title {
+  flex: none;
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.rule-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 11rem;
+  margin-bottom: 0;
+}
+/* 语言名称：代码与名称左右并列共用一个输入框，中间以细竖线分隔，下拉按钮内嵌在框内右侧 */
+.download-lang-field {
+  display: block;
+  margin-bottom: 0.7rem;
+}
+.download-lang-label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+.download-lang-label em {
+  font-style: normal;
+  font-size: 0.76rem;
+  color: var(--text-faint);
+}
+.lang-row {
+  position: relative;
+}
+.modal .lang-box {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.lang-box input {
+  display: block;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: calc(0.5rem + 1px) 0.55rem calc(0.5rem - 1px);
+  color: var(--text);
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+.lang-box #zip-lang-code {
+  flex: 0 0 5.2rem;
+  min-width: 5.2rem;
+  padding-right: 0.45rem;
+}
+.lang-box #zip-lang-name {
+  padding-left: 0.45rem;
+  padding-right: 2.1rem;
+}
+.lang-box-sep {
+  flex: none;
+  width: 1px;
+  height: 1.05em;
+  background: var(--text-faint);
+  opacity: 0.35;
+}
+/* 下拉触发器沿用搜索框内图标按钮的做法，绝对定位在输入框内部右侧 */
+.lang-picker {
+  position: static;
+}
+.lang-trigger {
+  position: absolute;
+  top: var(--line-main);
+  right: var(--line-main);
+  bottom: var(--line-main);
+  z-index: 2;
+  width: 2rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-dim);
+}
+.lang-trigger:hover { color: var(--text); }
+.lang-trigger:focus-visible { color: var(--text); }
+.lang-picker.open .cs-caret { transform: rotate(180deg); }
+/* 下拉框与输入框等宽，列宽与输入框对应：左侧代码列 5.2rem，右侧名称列自适应 */
+.lang-menu {
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  width: auto;
+  min-width: 0;
+  max-height: 15rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  z-index: 70;
+}
+.lang-menu[hidden] { display: none; }
+.lang-menu::-webkit-scrollbar { display: none; }
+.lang-option {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.82rem;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lang-option:hover,
+.lang-option.is-active { background: var(--item-hover); }
+.lang-option-code {
+  flex: 0 0 5.2rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--code-font);
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+.lang-option-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lang-empty {
+  margin: 0;
+  padding: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  text-align: center;
+}
+/* 语言下拉展开时隐藏规则列表滚动条，避免滚动条压在下拉框之上 */
+.lang-menu-open .overlay-scrollbar--rule-list {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+/* 规则五档滑块：结构与文件用途开关一致，横向排列五个档位 */
+.rule-mode-switch {
+  --mode-track-border: var(--ore-color-gray-60);
+  --mode-track-bg: var(--ore-color-neutral-background);
+  --mode-track-highlight: var(--ore-color-neutral-highlight);
+  --mode-track-shadow: var(--ore-color-neutral-shadow);
+  --mode-track-fg: var(--ore-color-neutral-text-dim);
+  --mode-knob-border: var(--ore-color-gray-50);
+  --mode-knob-on-border: var(--ore-color-green-30);
+  --rule-knob-yellow-border: #b07b16;
+  --rule-knob-yellow-bg: #d9a12f;
+  --rule-knob-yellow-highlight: #f3d479;
+  --rule-knob-yellow-shadow: #9c6d14;
+  position: relative;
+  flex: none;
+  width: 240px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0;
+  box-sizing: border-box;
+  border: var(--line-main) solid var(--mode-track-border);
+  border-radius: 0;
+  background: var(--mode-track-bg);
+  box-shadow:
+    inset 2px 2px 0 var(--mode-track-shadow),
+    inset -2px -2px 0 var(--mode-track-highlight);
+  font: inherit;
+  color: var(--mode-track-fg);
+  white-space: nowrap;
+  transition: filter 0.12s ease;
+}
+.rule-mode-switch:hover { filter: brightness(1.06); }
+.rule-mode-switch:active { filter: brightness(0.96); }
+.rule-mode-track {
+  position: absolute;
+  inset: 0 1px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  pointer-events: none;
+}
+.rule-mode-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1;
+  color: inherit;
+}
+.rule-mode-knob {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: -2px;
+  width: 48px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--line-main) solid var(--mode-knob-border);
+  border-radius: 0;
+  background: var(--ore-color-secondary-background);
+  box-shadow:
+    inset 2px 2px 0 var(--ore-color-secondary-highlight),
+    inset -2px -2px 0 var(--ore-color-secondary-shadow);
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--ore-color-gray-100);
+  pointer-events: none;
+  transition:
+    transform 0.16s ease,
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    color 0.16s ease;
+}
+.rule-mode-switch[data-mode="fill"] .rule-mode-knob { transform: translateX(48px); }
+.rule-mode-switch[data-mode="blank"] .rule-mode-knob { transform: translateX(96px); }
+.rule-mode-switch[data-mode="hidden"] .rule-mode-knob { transform: translateX(144px); }
+.rule-mode-switch[data-mode="disabled"] .rule-mode-knob { transform: translateX(192px); }
+/* 覆盖：黄色；补位 / 空置 / 隐藏：OreUI 主按钮绿；禁用：默认次按钮灰 */
+.rule-mode-switch[data-mode="overwrite"] .rule-mode-knob {
+  border-color: var(--rule-knob-yellow-border);
+  background: var(--rule-knob-yellow-bg);
+  box-shadow:
+    inset 2px 2px 0 var(--rule-knob-yellow-highlight),
+    inset -2px -2px 0 var(--rule-knob-yellow-shadow);
+  color: #2c2105;
+}
+.rule-mode-switch[data-mode="fill"] .rule-mode-knob,
+.rule-mode-switch[data-mode="blank"] .rule-mode-knob,
+.rule-mode-switch[data-mode="hidden"] .rule-mode-knob {
+  border-color: var(--mode-knob-on-border);
+  background: var(--ore-color-primary-background);
+  box-shadow:
+    inset 2px 2px 0 var(--ore-color-primary-highlight),
+    inset -2px -2px 0 var(--ore-color-primary-shadow);
+  color: var(--ore-color-foreground);
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
+}
+/* 下载页左下角 Java / 基岩 版本开关 */
+.download-actions {
+  justify-content: space-between;
+  align-items: center;
+}
+.download-edition { flex: none; }
+.download-buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-left: auto;
+}
+.edition-switch { width: 132px; }
+.edition-switch .file-mode-track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.edition-switch .file-mode-knob {
+  width: 66px;
+  font-size: 0.8rem;
+}
+.edition-switch[data-mode="bedrock"] .file-mode-knob { transform: translateX(66px); }
+.edition-switch[data-mode="java"] .file-mode-knob,
+.edition-switch[data-mode="bedrock"] .file-mode-knob {
+  border-color: var(--mode-knob-on-border);
+  background: var(--ore-color-primary-background);
+  box-shadow:
+    inset 2px 2px 0 var(--ore-color-primary-highlight),
+    inset -2px -2px 0 var(--ore-color-primary-shadow);
+  color: var(--ore-color-foreground);
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
+}
+/* 打包进度弹窗 */
+.packing-modal { max-width: 360px; }
+.packing-status {
+  margin: 0 0 0.55rem;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+.packing-bar {
+  height: 10px;
+  border: var(--line-main) solid var(--border-light);
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.packing-fill {
+  width: 0%;
+  height: 100%;
+  background: var(--accent-light);
+  transition: width 0.12s linear;
+}
+.packing-time {
+  margin: 0.5rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-faint);
+}
 .modal input.file-input-hidden { display: none; }
 
 /* ---------- 通用代码编辑框（可复用：行号 / 高亮 / 当前行 / 工具栏） ---------- */
@@ -2259,6 +2652,17 @@ html.keyboard-open .auto-panel {
   min-height: 8rem;
   overflow: hidden;
   font-size: 0.8rem;
+}
+.code-editor-line-probe {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+  font-family: var(--code-font);
+  font-size: 0.8rem;
+  line-height: 1.55;
 }
 .code-editor-bar {
   flex: none;
@@ -2374,14 +2778,12 @@ html.keyboard-open .auto-panel {
   left: 0;
   top: 0;
   width: var(--line-main);
-  height: 1.55em;
+  height: var(--code-line-h, 1.55em);
   background: var(--accent-light);
-  transform: translateY(calc(var(--code-pad-y) + var(--active-line, 0) * 1.55em - var(--code-scroll-top, 0px)));
   will-change: transform;
 }
 .code-editor-gutter-error {
   background: #f06056;
-  transform: translateY(calc(var(--code-pad-y) + var(--error-line, 0) * 1.55em - var(--code-scroll-top, 0px)));
   opacity: 0;
 }
 .code-editor.has-error .code-editor-gutter-error { opacity: 1; }
@@ -2402,16 +2804,14 @@ html.keyboard-open .auto-panel {
   left: 0;
   right: 0;
   top: 0;
-  height: 1.55em;
+  height: var(--code-line-h, 1.55em);
   background: var(--code-line-active);
-  transform: translateY(calc(var(--code-pad-y) + var(--active-line, 0) * 1.55em - var(--code-scroll-top, 0px)));
   will-change: transform;
   pointer-events: none;
 }
 .code-editor-error-line {
   background: rgba(240, 96, 86, 0.12);
   box-shadow: inset var(--line-main) 0 0 #f06056;
-  transform: translateY(calc(var(--code-pad-y) + var(--error-line, 0) * 1.55em - var(--code-scroll-top, 0px)));
   opacity: 0;
 }
 .code-editor.has-error .code-editor-error-line { opacity: 1; }
@@ -2968,7 +3368,7 @@ html.code-fullscreen-open {
     padding: 0.5rem 0.6rem;
   }
   .file-main { display: contents; }
-  .file-name { grid-area: name; }
+  .file-title { grid-area: name; }
   .file-actions { grid-area: actions; }
   .file-modes {
     grid-area: modes;
@@ -2996,6 +3396,19 @@ html.code-fullscreen-open {
     --ore-button-font-size: 0.78rem;
     text-align: center;
   }
+  /* 下载弹窗：窄屏内边距与文件弹窗一致，高级规则列表缩短高度 */
+  .download-modal { padding: 1rem 0.9rem 0.9rem; }
+  .download-actions { gap: 0.4rem; }
+  .download-actions .modal-cancel,
+  .download-actions .modal-confirm {
+    min-height: 34px;
+    padding-inline: 0.5rem;
+    --ore-button-font-size: 0.78rem;
+  }
+  .edition-switch { width: 120px; }
+  .edition-switch .file-mode-knob { width: 60px; }
+  .edition-switch[data-mode="bedrock"] .file-mode-knob { transform: translateX(60px); }
+  .rule-list { max-height: 9rem; }
 }
 
 /* ---------- 右上角消息提示（替代原生 alert） ---------- */
@@ -3250,7 +3663,8 @@ html[data-theme="light"] .auto-panel-head h3,
 html[data-theme="light"] .modal h3 { text-shadow: none; }
 
 /* 按钮与交互色块保持原配色，仅去掉折角 */
-html[data-theme="light"] .topbar-toggle {
+html[data-theme="light"] .topbar-toggle,
+html[data-theme="light"] .download-advanced-btn {
   --px-inset:
     inset -2px -2px 0 rgba(120, 100, 70, 0.12),
     inset 2px 2px 0 rgba(255, 255, 255, 0.6);

@@ -1,0 +1,1018 @@
+[
+  {
+    "code": "af_za",
+    "name": "Afrikaans (Suid-Afrika)",
+    "language": "阿非利卡语（南非荷兰语）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ar_sa",
+    "name": "العربية (العالم العربي)",
+    "language": "标准阿拉伯语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ast_es",
+    "name": "Asturianu (Asturies)",
+    "language": "阿斯图里亚斯语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "az_az",
+    "name": "Azərbaycanca (Azərbaycan)",
+    "language": "阿塞拜疆语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ba_ru",
+    "name": "Башҡортса (Башҡортостан, Рәсәй)",
+    "language": "巴什基尔语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "bar",
+    "name": "Boarisch (Bayern)",
+    "language": "巴伐利亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "be_by",
+    "name": "Беларуская (Беларусь)",
+    "language": "白俄罗斯语（使用西里尔字母）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "be_latn",
+    "name": "Biełaruskaja (Biełaruś)",
+    "language": "白俄罗斯语（使用拉丁字母）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "bg_bg",
+    "name": "Български (България)",
+    "language": "保加利亚语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "br_fr",
+    "name": "Brezhoneg (Breizh)",
+    "language": "布列塔尼语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "brb",
+    "name": "Braobans (Braobant)",
+    "language": "布拉班特语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "bs_ba",
+    "name": "Bosanski (Bosna i Hercegovina)",
+    "language": "波斯尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ca_es",
+    "name": "Català (Catalunya)",
+    "language": "加泰罗尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "cbk_zam",
+    "name": "Chavacano de Zamboanga (Filipinas)",
+    "language": "三宝颜查瓦卡诺语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "cs_cz",
+    "name": "Čeština (Česko)",
+    "language": "捷克语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "cv_cu",
+    "name": "Чӑвашла (Чӑваш Ен, Раҫҫей)",
+    "language": "楚瓦什语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "cy_gb",
+    "name": "Cymraeg (Cymru)",
+    "language": "威尔士语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "da_dk",
+    "name": "Dansk (Danmark)",
+    "language": "丹麦语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "de_at",
+    "name": "Deitsch (Österreich)",
+    "language": "奥地利德语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "de_ch",
+    "name": "Schwiizerdutsch (Schwiiz)",
+    "language": "瑞士德语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "de_de",
+    "name": "Deutsch (Deutschland)",
+    "language": "德语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "el_gr",
+    "name": "Ελληνικά (Ελλάδα)",
+    "language": "希腊语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "en_au",
+    "name": "English (Australia)",
+    "language": "澳大利亚英语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "en_ca",
+    "name": "English (Canada)",
+    "language": "加拿大英语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "en_gb",
+    "name": "English (United Kingdom)",
+    "language": "英式英语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "en_nz",
+    "name": "English (New Zealand)",
+    "language": "新西兰英语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "en_pt",
+    "name": "Pirate Speak (The Seven Seas)",
+    "language": "海盗英语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "en_ud",
+    "name": "ɥsᴉꞁᵷuƎ (uʍoᗡ ǝpᴉsd∩)",
+    "language": "颠倒英语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "en_us",
+    "name": "English (US)",
+    "language": "美式英语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "enp",
+    "name": "Anglish (Oned Riches)",
+    "language": "纯粹英语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "enws",
+    "name": "Shakespearean English (Kingdom of England)",
+    "language": "莎士比亚风格英语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "eo_uy",
+    "name": "Esperanto (Esperantujo)",
+    "language": "世界语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "es_ar",
+    "name": "Español (Argentina)",
+    "language": "阿根廷西班牙语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "es_cl",
+    "name": "Español (Chile)",
+    "language": "智利西班牙语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "es_ec",
+    "name": "Español (Ecuador)",
+    "language": "厄瓜多尔西班牙语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "es_es",
+    "name": "Español (España)",
+    "language": "西班牙语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "es_mx",
+    "name": "Español (México)",
+    "language": "墨西哥西班牙语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "es_uy",
+    "name": "Español (Uruguay)",
+    "language": "乌拉圭西班牙语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "es_ve",
+    "name": "Español (Venezuela)",
+    "language": "委内瑞拉西班牙语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "esan",
+    "name": "Andalûh (Andaluçía)",
+    "language": "安达卢西亚西班牙语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "et_ee",
+    "name": "Eesti (Eesti)",
+    "language": "爱沙尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "eu_es",
+    "name": "Euskara (Euskal Herria)",
+    "language": "巴斯克语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "fa_ir",
+    "name": "فارسی (ایران)",
+    "language": "伊朗波斯语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "fi_fi",
+    "name": "Suomi (Suomi)",
+    "language": "芬兰语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "fil_ph",
+    "name": "Filipino (Pilipinas)",
+    "language": "菲律宾语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "fo_fo",
+    "name": "Føroyskt (Føroyar)",
+    "language": "法罗语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "fr_ca",
+    "name": "Français (Canada)",
+    "language": "加拿大法语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "fr_ch",
+    "name": "Français (Suisse)",
+    "language": "瑞士法语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "fr_fr",
+    "name": "Français (France)",
+    "language": "法语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "fra_de",
+    "name": "Fränggisch (Franggn)",
+    "language": "东法兰克语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "fur_it",
+    "name": "Furlan (Friûl)",
+    "language": "弗留利语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "fy_nl",
+    "name": "Frysk (Fryslân)",
+    "language": "弗里斯兰语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ga_ie",
+    "name": "Gaeilge (Éire)",
+    "language": "爱尔兰语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "gd_gb",
+    "name": "Gàidhlig (Alba)",
+    "language": "苏格兰盖尔语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "gl_es",
+    "name": "Galego (Galicia / Galiza)",
+    "language": "加利西亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "go_fr",
+    "name": "Galo (Bertègn)",
+    "language": "加洛语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "got_de",
+    "name": "𐌲𐌿𐍄𐍂𐌰𐌶𐌳𐌰 (𐌸𐍉 𐌰𐌹𐌽𐌰𐌼𐌿𐌽𐌳𐍉𐌽𐌰 𐍂𐌴𐌹𐌺𐌾𐌰)",
+    "language": "哥特语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "hal_ua",
+    "name": "Галицка (Галичина, Україна)",
+    "language": "哈利奇那语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "haw_us",
+    "name": "'Ōlelo Hawai'i (Hawai'i)",
+    "language": "夏威夷语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "he_il",
+    "name": "עברית (ישראל)",
+    "language": "希伯来语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "hi_in",
+    "name": "हिंदी (भारत)",
+    "language": "印地语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "hn_no",
+    "name": "Høgnorsk (Norig)",
+    "language": "高地挪威语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "hr_hr",
+    "name": "Hrvatski (Hrvatska)",
+    "language": "克罗地亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "hu_hu",
+    "name": "Magyar (Magyarország)",
+    "language": "匈牙利语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "hy_am",
+    "name": "Հայերեն (Հայաստան)",
+    "language": "亚美尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "id_id",
+    "name": "Bahasa Indonesia (Indonesia)",
+    "language": "印度尼西亚语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "ig_ng",
+    "name": "Igbo (Naigeria)",
+    "language": "伊博语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "io_en",
+    "name": "Ido (Idia)",
+    "language": "伊多语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "is_is",
+    "name": "Íslenska (Ísland)",
+    "language": "冰岛语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "isv",
+    "name": "Medžuslovjansky (Slovjanščina)",
+    "language": "斯拉夫共通语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "it_it",
+    "name": "Italiano (Italia)",
+    "language": "意大利语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "ja_jp",
+    "name": "日本語 (日本)",
+    "language": "日语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "jbo_en",
+    "name": "la .lojban. (la jbogu'e).",
+    "language": "逻辑语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "jv_id",
+    "name": "Basa Jawa (Jawa, Indhonésiyah)",
+    "language": "爪哇语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ka_ge",
+    "name": "ქართული (საქართველო)",
+    "language": "格鲁吉亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "kk_kz",
+    "name": "Қазақша (Қазақстан)",
+    "language": "哈萨克语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "kn_in",
+    "name": "ಕನ್ನಡ (ಭಾರತ)",
+    "language": "卡纳达语（埃纳德语）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ko_kr",
+    "name": "한국어 (대한민국)",
+    "language": "朝鲜语（韩语）",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "ksh",
+    "name": "Kölsch/Ripoarisch (Rhingland)",
+    "language": "利普里安语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "kw_gb",
+    "name": "Kernewek (Kernow)",
+    "language": "康沃尔语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ky_kg",
+    "name": "Кыргызча (Кыргызстан)",
+    "language": "吉尔吉斯语（柯尔克孜语）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "la_la",
+    "name": "Latina (Latium)",
+    "language": "拉丁语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "lb_lu",
+    "name": "Lëtzebuergesch (Lëtzebuerg)",
+    "language": "卢森堡语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "li_li",
+    "name": "Limburgs (Limburg)",
+    "language": "林堡语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "lmo",
+    "name": "Lombard (Lombardia)",
+    "language": "伦巴第语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "lo_la",
+    "name": "ລາວ (ປະເທດລາວ)",
+    "language": "老挝语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "lol_us",
+    "name": "LOLCAT (Kingdom of Cats)",
+    "language": "萌猫语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "lt_lt",
+    "name": "Lietuvių (Lietuva)",
+    "language": "立陶宛语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "lv_lv",
+    "name": "Latviešu (Latvija)",
+    "language": "拉脱维亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "lzh",
+    "name": "文言 (華夏)",
+    "language": "汉语（文言文）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "mk_mk",
+    "name": "Македонски (Северна Македонија)",
+    "language": "马其顿语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "mn_mn",
+    "name": "Монгол (Монгол Улс)",
+    "language": "蒙古语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ms_my",
+    "name": "Bahasa Melayu (Malaysia)",
+    "language": "马来西亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "mt_mt",
+    "name": "Malti (Malta)",
+    "language": "马耳他语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "nah",
+    "name": "Mēxikatlahtōlli (Mēxiko)",
+    "language": "纳瓦特尔语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "nds_de",
+    "name": "Plattdüütsh (Düütschland)",
+    "language": "低地德语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "nl_be",
+    "name": "Vlaams (België)",
+    "language": "弗拉芒语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "nl_nl",
+    "name": "Nederlands (Nederland)",
+    "language": "荷兰语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "nn_no",
+    "name": "Norsk nynorsk (Noreg)",
+    "language": "新挪威语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "no_no",
+    "name": "Norsk bokmål (Norge)",
+    "language": "书面挪威语",
+    "java": true,
+    "bedrock": true,
+    "bedrockCode": "nb_no"
+  },
+  {
+    "code": "oc_fr",
+    "name": "Occitan (Occitània)",
+    "language": "奥克语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ovd",
+    "name": "Övdalska (Swerre)",
+    "language": "艾尔夫达伦语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "pl_pl",
+    "name": "Polski (Polska)",
+    "language": "波兰语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "pls",
+    "name": "Ngiiwa (Ndanìngà)",
+    "language": "北波波洛卡语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "pt_br",
+    "name": "Português (Brasil)",
+    "language": "巴西葡萄牙语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "pt_pt",
+    "name": "Português (Portugal)",
+    "language": "葡萄牙语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "qcb_es",
+    "name": "Cántabru/Montañés (Cantabria)",
+    "language": "坎塔布里亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "qid",
+    "name": "Bahasa Indonesia edjaän lama (Indonesia tempo doeloe)",
+    "language": "印度尼西亚语（拼写改革前）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "qya_aa",
+    "name": "Quenya (Arda)",
+    "language": "昆雅语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ro_ro",
+    "name": "Română (România)",
+    "language": "罗马尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "rpr",
+    "name": "Русскій дореформенный (Россійская имперія)",
+    "language": "俄语（正写法改革前）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ru_ru",
+    "name": "Русский (Россия)",
+    "language": "俄语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "ry_ua",
+    "name": "Руснацькый (Пудкарпатя, Украина)",
+    "language": "卢森尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "sah_sah",
+    "name": "Сахалыы (Cаха Сирэ)",
+    "language": "萨哈语（雅库特语）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "se_no",
+    "name": "Davvisámegiella (Sápmi)",
+    "language": "北萨米语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "sk_sk",
+    "name": "Slovenčina (Slovensko)",
+    "language": "斯洛伐克语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "sl_si",
+    "name": "Slovenščina (Slovenija)",
+    "language": "斯洛文尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "so_so",
+    "name": "Af-Soomaali (Soomaaliya)",
+    "language": "索马里语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "sq_al",
+    "name": "Shqip (Shqiperia)",
+    "language": "阿尔巴尼亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "sr_cs",
+    "name": "Srpski (Srbija)",
+    "language": "塞尔维亚语（使用拉丁字母）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "sr_sp",
+    "name": "Српски (Србија)",
+    "language": "塞尔维亚语（使用西里尔字母）",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "sv_se",
+    "name": "Svenska (Sverige)",
+    "language": "瑞典语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "sxu",
+    "name": "Säggs’sch (Saggsn)",
+    "language": "上萨克森德语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "szl",
+    "name": "Ślōnski (Gōrny Ślōnsk)",
+    "language": "西里西亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "ta_in",
+    "name": "தமிழ் (இந்தியா)",
+    "language": "泰米尔语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "th_th",
+    "name": "ไทย (ประเทศไทย)",
+    "language": "泰语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "tl_ph",
+    "name": "Tagalog (Pilipinas)",
+    "language": "他加禄语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "tlh_aa",
+    "name": "tlhIngan Hol (tlhIngan wo')",
+    "language": "克林贡语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "tok",
+    "name": "toki pona (ma pona)",
+    "language": "道本语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "tr_tr",
+    "name": "Türkçe (Türkiye)",
+    "language": "土耳其语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "tt_ru",
+    "name": "Татарча (Татарстан, Рәсәй)",
+    "language": "鞑靼语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "tzo_mx",
+    "name": "Bats'i k'op (Jobel)",
+    "language": "索西语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "uk_ua",
+    "name": "Українська (Україна)",
+    "language": "乌克兰语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "uz_uz",
+    "name": "O'zbekcha (O'zbekiston)",
+    "language": "乌兹别克语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "val_es",
+    "name": "Català (Valencià)",
+    "language": "巴伦西亚语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "vec_it",
+    "name": "Vèneto (Veneto)",
+    "language": "威尼斯语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "vi_vn",
+    "name": "Tiếng Việt (Việt Nam)",
+    "language": "越南语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "vp_vl",
+    "name": "Viossa (Vilant)",
+    "language": "维奥沙语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "vro",
+    "name": "Võro (Eesti)",
+    "language": "沃罗语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "yi_de",
+    "name": "ייִדיש (אשכנזיש יידן)",
+    "language": "意第绪语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "yo_ng",
+    "name": "Yorùbá (Nàìjíríà)",
+    "language": "约鲁巴语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "zh_cn",
+    "name": "简体中文 (中国大陆)",
+    "language": "汉语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "zh_hk",
+    "name": "繁體中文 (香港特別行政區)",
+    "language": "汉语",
+    "java": true,
+    "bedrock": false
+  },
+  {
+    "code": "zh_tw",
+    "name": "繁體中文 (台灣)",
+    "language": "汉语",
+    "java": true,
+    "bedrock": true
+  },
+  {
+    "code": "zlm_arab",
+    "name": "بهاس ملايو (مليسيا)",
+    "language": "马来语（使用爪夷文）",
+    "java": true,
+    "bedrock": false
+  }
+]
