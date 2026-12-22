@@ -2290,10 +2290,6 @@ html.keyboard-open .auto-panel {
 html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
 .download-advanced-btn:hover { filter: brightness(1.08); }
 .download-advanced-btn:active { filter: brightness(0.94); }
-.download-advanced-btn[aria-expanded="true"] {
-  --px-border: var(--accent-border);
-  --px-fill: var(--accent-soft);
-}
 .download-advanced-arrow {
   flex: none;
   width: 0.85rem;
@@ -2388,7 +2384,8 @@ html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
 .lang-picker {
   position: static;
 }
-.lang-trigger {
+/* 提高优先级，避免窄屏媒体查询中的 .cs-trigger { width: 100% } 把箭头按钮拉满整行 */
+.lang-picker .lang-trigger {
   position: absolute;
   top: var(--line-main);
   right: var(--line-main);
@@ -2403,10 +2400,11 @@ html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  font-size: inherit;
   color: var(--text-dim);
 }
-.lang-trigger:hover { color: var(--text); }
-.lang-trigger:focus-visible { color: var(--text); }
+.lang-picker .lang-trigger:hover { color: var(--text); }
+.lang-picker .lang-trigger:focus-visible { color: var(--text); }
 .lang-picker.open .cs-caret { transform: rotate(180deg); }
 /* 下拉框与输入框等宽，列宽与输入框对应：左侧代码列 5.2rem，右侧名称列自适应 */
 .lang-menu {
