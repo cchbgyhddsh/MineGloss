@@ -232,10 +232,10 @@
     <div id="auto-fabs" class="auto-fabs">
       <button type="button" id="back-top-btn" class="auto-fab px-box" title="回到顶部" aria-label="回到顶部" hidden>
         <svg class="icon-top" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M6 12l6-6 6 6M6 18l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
         <svg class="icon-back" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
       <button type="button" id="theme-btn" class="auto-fab px-box" data-mode="dark" title="主题：夜间模式（点击切换）" aria-label="切换主题">
@@ -341,7 +341,7 @@
               </span>
               <div class="download-icon-actions">
                 <div class="download-icon-buttons">
-                  <ore-button type="button" id="zip-icon-pick" class="modal-cancel download-icon-btn" color="secondary">上传图片</ore-button>
+                  <ore-button type="button" id="zip-icon-pick" class="modal-cancel download-icon-btn btn-yellow">上传图片</ore-button>
                   <ore-button type="button" id="zip-icon-remove" class="modal-cancel download-icon-btn" color="secondary" hidden>移除</ore-button>
                 </div>
                 <span id="zip-icon-info" class="download-icon-info">支持 JPG / PNG / WebP 等格式</span>
@@ -408,10 +408,16 @@
       <h3 id="submit-modal-title">确认提交译名</h3>
       <p class="submit-warning">仅能提交原版键！提交后将无法删除，请务必先确认以下待提交内容：</p>
       <ul id="submit-modal-list" class="submit-preview-list"></ul>
-      <p id="submit-modal-empty" class="submit-preview-empty" hidden>没有待提交的译名</p>
+      <div id="submit-modal-empty" class="submit-preview-empty px-box" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+          <path d="M12 8v5M12 16h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span>没有待提交的译名</span>
+      </div>
       <div class="modal-actions">
         <ore-button type="button" id="submit-cancel" class="modal-cancel" color="secondary">取消</ore-button>
-        <ore-button type="button" id="submit-confirm" class="modal-confirm">确认提交</ore-button>
+        <ore-button type="button" id="submit-confirm" class="modal-confirm">提交</ore-button>
       </div>
     </div>
   </div>
@@ -426,10 +432,10 @@
             <ore-switch id="file-original-only" aria-label="仅使用原版键"></ore-switch>
             <span class="mc-switch-label">仅使用原版键</span>
           </div>
-          <ore-button type="button" id="file-upload-btn" class="modal-cancel" color="secondary">上传文件</ore-button>
-          <ore-button type="button" id="file-paste-btn" class="modal-cancel" color="secondary">粘贴 JSON</ore-button>
+          <ore-button type="button" id="file-upload-btn" class="modal-cancel btn-yellow">上传文件</ore-button>
+          <ore-button type="button" id="file-paste-btn" class="modal-cancel btn-yellow">粘贴JSON</ore-button>
           <ore-button type="button" id="file-cancel-btn" class="modal-cancel" color="secondary">取消</ore-button>
-          <ore-button type="button" id="file-apply-btn" class="modal-confirm">确认应用</ore-button>
+          <ore-button type="button" id="file-apply-btn" class="modal-confirm">应用</ore-button>
         </div>
       </div>
       <div id="file-upload-view" class="file-view" hidden>
@@ -443,8 +449,8 @@
         </div>
         <p id="file-upload-error" class="file-view-error" hidden></p>
         <div class="modal-actions">
+          <ore-button type="button" id="file-upload-repick" class="modal-cancel btn-yellow">重新上传</ore-button>
           <ore-button type="button" id="file-upload-cancel" class="modal-cancel" color="secondary">取消</ore-button>
-          <ore-button type="button" id="file-upload-repick" class="modal-cancel" color="secondary">重新上传</ore-button>
           <ore-button type="button" id="file-upload-confirm" class="modal-confirm">确定</ore-button>
         </div>
       </div>
@@ -492,9 +498,9 @@
                 <textarea id="file-paste-code" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="JSON 内容" placeholder='输入或粘贴JSON内容，例如 {"key": "value"}'></textarea>
               </div>
             </div>
+            <p id="file-paste-status" class="file-view-status" hidden></p>
           </div>
         </div>
-        <p id="file-paste-status" class="file-view-status" hidden></p>
         <div class="modal-actions">
           <ore-button type="button" id="file-paste-cancel" class="modal-cancel" color="secondary">取消</ore-button>
           <ore-button type="button" id="file-paste-confirm" class="modal-confirm">确定</ore-button>
