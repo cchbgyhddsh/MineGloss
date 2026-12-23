@@ -1,12 +1,12 @@
-// 官方数据（键/英文/中文）由 .github/scripts/update-official-data.mjs 从 Mojang 官方同步到本仓库 data/official/
+// Java 版官方数据（键/英文/中文）由 .github/scripts/update-java-official-data.mjs 从 Mojang 官方同步到本仓库 data/java_official/
 // 数据源按顺序尝试：GitHub raw 直连失败时回退到 jsDelivr CDN 镜像
 const EN_US_URLS = [
-  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/official/en_us.json',
-  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/official/en_us.json'
+  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/java_official/en_us.json',
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/java_official/en_us.json'
 ];
 const ZH_CN_URLS = [
-  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/official/zh_cn.json',
-  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/official/zh_cn.json'
+  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/java_official/zh_cn.json',
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/java_official/zh_cn.json'
 ];
 // 社区译名：优先线上仓库，失败回退 jsDelivr CDN 镜像
 const COMMUNITY_URLS = [
