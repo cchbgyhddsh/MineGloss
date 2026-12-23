@@ -1,6 +1,6 @@
 {
-  "version": 10,
-  "updated_at": "2026-12-16T08:41:30.072Z",
+  "version": 11,
+  "updated_at": "2026-12-23T05:49:07.062Z",
   "community": {
     "item.minecraft.diamond": [
       {
@@ -1575,6 +1575,341 @@
     "subtitles.entity.villager.work_farmer": [
       {
         "translation": "农夫：工作"
+      }
+    ],
+    "block.minecraft.banner.base.lime": [
+      {
+        "translation": "柠绿底"
+      }
+    ],
+    "block.minecraft.banner.border.lime": [
+      {
+        "translation": "柠绿色方框边"
+      }
+    ],
+    "block.minecraft.banner.bricks.lime": [
+      {
+        "translation": "柠绿色砖纹"
+      }
+    ],
+    "block.minecraft.banner.circle.lime": [
+      {
+        "translation": "柠绿色圆形"
+      }
+    ],
+    "block.minecraft.banner.creeper.lime": [
+      {
+        "translation": "柠绿色苦力怕盾徽"
+      }
+    ],
+    "block.minecraft.banner.cross.lime": [
+      {
+        "translation": "柠绿斜十字"
+      }
+    ],
+    "block.minecraft.banner.curly_border.lime": [
+      {
+        "translation": "柠绿色波纹边"
+      }
+    ],
+    "block.minecraft.banner.diagonal_left.lime": [
+      {
+        "translation": "柠绿色右上三角"
+      }
+    ],
+    "block.minecraft.banner.diagonal_right.lime": [
+      {
+        "translation": "柠绿色左上三角"
+      }
+    ],
+    "block.minecraft.banner.diagonal_up_left.lime": [
+      {
+        "translation": "柠绿色右下三角"
+      }
+    ],
+    "block.minecraft.banner.diagonal_up_right.lime": [
+      {
+        "translation": "柠绿色左下三角"
+      }
+    ],
+    "block.minecraft.banner.flow.lime": [
+      {
+        "translation": "柠绿色涡流"
+      }
+    ],
+    "block.minecraft.banner.flower.lime": [
+      {
+        "translation": "柠绿色花朵盾徽"
+      }
+    ],
+    "block.minecraft.banner.globe.lime": [
+      {
+        "translation": "柠绿色地球"
+      }
+    ],
+    "block.minecraft.banner.gradient_up.lime": [
+      {
+        "translation": "柠绿色自下渐淡"
+      }
+    ],
+    "block.minecraft.banner.gradient.lime": [
+      {
+        "translation": "柠绿色自上渐淡"
+      }
+    ],
+    "block.minecraft.banner.guster.lime": [
+      {
+        "translation": "柠绿色旋风"
+      }
+    ],
+    "block.minecraft.banner.half_horizontal_bottom.lime": [
+      {
+        "translation": "柠绿色下半方形"
+      }
+    ],
+    "block.minecraft.banner.half_horizontal.lime": [
+      {
+        "translation": "柠绿色上半方形"
+      }
+    ],
+    "block.minecraft.banner.half_vertical_right.lime": [
+      {
+        "translation": "柠绿色左半方形"
+      }
+    ],
+    "block.minecraft.banner.half_vertical.lime": [
+      {
+        "translation": "柠绿色右半方形"
+      }
+    ],
+    "block.minecraft.banner.mojang.lime": [
+      {
+        "translation": "柠绿色Mojang徽标"
+      }
+    ],
+    "block.minecraft.banner.piglin.lime": [
+      {
+        "translation": "柠绿色猪鼻"
+      }
+    ],
+    "block.minecraft.banner.rhombus.lime": [
+      {
+        "translation": "柠绿色菱形"
+      }
+    ],
+    "block.minecraft.banner.skull.lime": [
+      {
+        "translation": "柠绿色头颅盾徽"
+      }
+    ],
+    "block.minecraft.banner.small_stripes.lime": [
+      {
+        "translation": "柠绿竖条纹"
+      }
+    ],
+    "block.minecraft.banner.square_bottom_left.lime": [
+      {
+        "translation": "右底柠绿方"
+      }
+    ],
+    "block.minecraft.banner.square_bottom_right.lime": [
+      {
+        "translation": "左底柠绿方"
+      }
+    ],
+    "block.minecraft.banner.square_top_left.lime": [
+      {
+        "translation": "右顶柠绿方"
+      }
+    ],
+    "block.minecraft.banner.square_top_right.lime": [
+      {
+        "translation": "左顶柠绿方"
+      }
+    ],
+    "block.minecraft.banner.straight_cross.lime": [
+      {
+        "translation": "柠绿正十字"
+      }
+    ],
+    "block.minecraft.banner.stripe_bottom.lime": [
+      {
+        "translation": "底柠绿横条"
+      }
+    ],
+    "block.minecraft.banner.stripe_center.lime": [
+      {
+        "translation": "中柠绿竖条"
+      }
+    ],
+    "block.minecraft.banner.stripe_downleft.lime": [
+      {
+        "translation": "左柠绿斜条"
+      }
+    ],
+    "block.minecraft.banner.stripe_downright.lime": [
+      {
+        "translation": "右柠绿斜条"
+      }
+    ],
+    "block.minecraft.banner.stripe_left.lime": [
+      {
+        "translation": "右柠绿竖条"
+      }
+    ],
+    "block.minecraft.banner.stripe_middle.lime": [
+      {
+        "translation": "中柠绿横条"
+      }
+    ],
+    "block.minecraft.banner.stripe_right.lime": [
+      {
+        "translation": "左柠绿竖条"
+      }
+    ],
+    "block.minecraft.banner.stripe_top.lime": [
+      {
+        "translation": "顶柠绿横条"
+      }
+    ],
+    "block.minecraft.banner.triangle_bottom.lime": [
+      {
+        "translation": "底柠绿三角"
+      }
+    ],
+    "block.minecraft.banner.triangle_top.lime": [
+      {
+        "translation": "顶柠绿三角"
+      }
+    ],
+    "block.minecraft.banner.triangles_bottom.lime": [
+      {
+        "translation": "柠绿色底波纹"
+      }
+    ],
+    "block.minecraft.banner.triangles_top.lime": [
+      {
+        "translation": "柠绿色顶波纹"
+      }
+    ],
+    "block.minecraft.lime_banner": [
+      {
+        "translation": "柠绿色旗帜"
+      }
+    ],
+    "block.minecraft.lime_bed": [
+      {
+        "translation": "柠绿色床"
+      }
+    ],
+    "block.minecraft.lime_candle": [
+      {
+        "translation": "柠绿色蜡烛"
+      }
+    ],
+    "block.minecraft.lime_candle_cake": [
+      {
+        "translation": "插上柠绿色蜡烛的蛋糕"
+      }
+    ],
+    "block.minecraft.lime_carpet": [
+      {
+        "translation": "柠绿色地毯"
+      }
+    ],
+    "block.minecraft.lime_concrete": [
+      {
+        "translation": "柠绿色混凝土"
+      }
+    ],
+    "block.minecraft.lime_concrete_powder": [
+      {
+        "translation": "柠绿色混凝土粉末"
+      }
+    ],
+    "block.minecraft.lime_concrete_slab": [
+      {
+        "translation": "柠绿色混凝土台阶"
+      }
+    ],
+    "block.minecraft.lime_concrete_stairs": [
+      {
+        "translation": "柠绿色混凝土楼梯"
+      }
+    ],
+    "block.minecraft.lime_glazed_terracotta": [
+      {
+        "translation": "柠绿色带釉陶瓦"
+      }
+    ],
+    "block.minecraft.lime_shulker_box": [
+      {
+        "translation": "柠绿色潜影盒"
+      }
+    ],
+    "block.minecraft.lime_stained_glass": [
+      {
+        "translation": "柠绿色染色玻璃"
+      }
+    ],
+    "block.minecraft.lime_stained_glass_pane": [
+      {
+        "translation": "柠绿色染色玻璃板"
+      }
+    ],
+    "block.minecraft.lime_terracotta": [
+      {
+        "translation": "柠绿色陶瓦"
+      }
+    ],
+    "block.minecraft.lime_wool": [
+      {
+        "translation": "柠绿色羊毛"
+      }
+    ],
+    "block.minecraft.lime_wool_slab": [
+      {
+        "translation": "柠绿色羊毛台阶"
+      }
+    ],
+    "block.minecraft.lime_wool_stairs": [
+      {
+        "translation": "柠绿色羊毛楼梯"
+      }
+    ],
+    "color.minecraft.lime": [
+      {
+        "translation": "柠绿色"
+      }
+    ],
+    "item.minecraft.firework_star.lime": [
+      {
+        "translation": "柠绿色"
+      }
+    ],
+    "item.minecraft.lime_bundle": [
+      {
+        "translation": "柠绿色收纳袋"
+      }
+    ],
+    "item.minecraft.lime_cushion": [
+      {
+        "translation": "柠绿色坐垫"
+      }
+    ],
+    "item.minecraft.lime_dye": [
+      {
+        "translation": "柠绿色染料"
+      }
+    ],
+    "item.minecraft.lime_harness": [
+      {
+        "translation": "柠绿色挽具"
+      }
+    ],
+    "item.minecraft.shield.lime": [
+      {
+        "translation": "柠绿色盾牌"
       }
     ]
   }
