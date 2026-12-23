@@ -1194,6 +1194,10 @@ main {
 .overlay-scrollbar--changes .list-scrollbar-thumb {
   right: 8px;
 }
+/* 下载弹窗内容区：滑块外移到弹窗内边距处，与规则列表滑块错开 */
+.overlay-scrollbar--download-body .list-scrollbar-thumb {
+  right: -12px;
+}
 .list-scrollbar:not(.active) .list-scrollbar-thumb { pointer-events: none; }
 
 .entry {
@@ -2267,6 +2271,16 @@ html.keyboard-open .auto-panel {
   margin-bottom: 0.85rem;
 }
 .download-head h3 { margin: 0; }
+/* 内容区：高度不够时在弹窗内部滚动，标题与底部按钮保持可见 */
+.download-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.download-body::-webkit-scrollbar { display: none; }
 .download-advanced-btn {
   --px-w: 2px;
   --px-border: var(--border-light);
@@ -2337,6 +2351,168 @@ html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
 }
 .download-lang-label em {
   font-style: normal;
+  font-size: 0.76rem;
+  color: var(--text-faint);
+}
+/* 资源包图标：预览、上传与移除，裁剪弹窗中拖动缩放并统一输出 PNG */
+.download-icon-field {
+  display: block;
+  margin-bottom: 0.7rem;
+}
+.download-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.download-icon-preview {
+  --px-border: var(--border);
+  --px-fill: var(--panel-2);
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.download-icon-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.download-icon-preview img[hidden] { display: none; }
+.download-icon-placeholder {
+  font-size: 0.72rem;
+  line-height: 1.3;
+  color: var(--text-faint);
+  text-align: center;
+}
+.download-icon-placeholder[hidden] { display: none; }
+.download-icon-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.download-icon-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.download-icon-btn {
+  min-height: 32px;
+  padding-inline: 0.75rem;
+  --ore-button-font-size: 0.8rem;
+}
+.download-icon-field ore-button[hidden] { display: none; }
+.download-icon-info {
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--text-faint);
+}
+/* 图标裁剪弹窗：层级高于覆盖式滚动条，避免滚动条压在裁剪页面上 */
+#icon-crop-modal { z-index: 119; }
+.icon-crop-modal { max-width: 360px; }
+.icon-crop-stage {
+  --px-border: var(--border);
+  --px-fill: var(--panel-2);
+  width: min(256px, 100%);
+  aspect-ratio: 1 / 1;
+  margin: 0 auto 0.75rem;
+  overflow: hidden;
+}
+.icon-crop-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  background:
+    repeating-conic-gradient(rgba(128, 128, 128, 0.22) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+}
+.icon-crop-stage canvas:active { cursor: grabbing; }
+.icon-crop-hint {
+  margin: 0 0 0.6rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.modal .icon-crop-zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.55rem;
+}
+.modal .icon-crop-zoom > span {
+  flex: none;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+.icon-crop-zoom ore-slider.icon-crop-slider {
+  --icon-slider-pos: calc(7px + (100% - 14px) * var(--ore-slider-progress-end, 0));
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  height: 22px;
+}
+/* 滑块边框与按钮保持一致：亮色用暖灰、暗色用灰色 */
+html[data-theme="dark"] .icon-crop-slider {
+  --ore-slider-thumb-border: var(--ore-color-gray-50);
+  --ore-slider-track-border: var(--ore-color-gray-50);
+}
+html[data-theme="light"] .icon-crop-slider {
+  --ore-slider-thumb-border: #9a917f;
+  --ore-slider-track-border: #9a917f;
+}
+/* 轨道铺满整个滑动区域，填充位置按较小滑块中心对齐，保证两端都能划到头 */
+.icon-crop-slider::before {
+  height: 10px;
+  box-sizing: border-box;
+  border: 2px solid var(--ore-slider-track-border);
+  background:
+    linear-gradient(
+      to right,
+      var(--ore-slider-range-highlight) 0 var(--icon-slider-pos),
+      var(--ore-slider-track-background) var(--icon-slider-pos) 100%
+    );
+}
+.icon-crop-slider > input[type="range"]::-webkit-slider-runnable-track {
+  height: 10px;
+  background: transparent;
+}
+.icon-crop-slider > input[type="range"]::-moz-range-track {
+  height: 10px;
+  background: transparent;
+}
+.icon-crop-slider > input[type="range"]::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  margin-top: -4px;
+  border: 2px solid var(--ore-slider-thumb-border);
+  border-radius: 0;
+  background: var(--ore-slider-thumb-background);
+  box-shadow:
+    inset 2px 2px 0 var(--ore-slider-thumb-highlight),
+    inset -2px -2px 0 var(--ore-slider-thumb-shadow);
+}
+.icon-crop-slider > input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ore-slider-thumb-border);
+  border-radius: 0;
+  background: var(--ore-slider-thumb-background);
+  box-shadow:
+    inset 2px 2px 0 var(--ore-slider-thumb-highlight),
+    inset -2px -2px 0 var(--ore-slider-thumb-shadow);
+}
+.icon-crop-info {
+  margin: 0 0 0.6rem;
   font-size: 0.76rem;
   color: var(--text-faint);
 }
@@ -2571,6 +2747,7 @@ html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
 }
 /* 下载页左下角 Java / 基岩 版本开关 */
 .download-actions {
+  flex: none;
   justify-content: space-between;
   align-items: center;
 }
@@ -3374,10 +3551,10 @@ html.code-fullscreen-open {
     align-items: center;
     gap: 0.35rem;
   }
-  /* 底部操作区：勾选项独占一行，三个按钮并排在同一行 */
+  /* 底部操作区：勾选项独占一行，四个按钮并排在同一行 */
   .file-main-actions {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
     gap: 0.5rem;
   }

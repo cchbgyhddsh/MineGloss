@@ -8,6 +8,15 @@ const ZH_CN_URLS = [
   'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/java_official/zh_cn.json',
   'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/java_official/zh_cn.json'
 ];
+// 基岩版官方数据由 .github/scripts/update-bedrock-official-data.mjs 同步到本仓库 data/bedrock_official/
+const BEDROCK_EN_US_URLS = [
+  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/bedrock_official/en_us.json',
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/bedrock_official/en_us.json'
+];
+const BEDROCK_ZH_CN_URLS = [
+  'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/bedrock_official/zh_cn.json',
+  'https://cdn.jsdelivr.net/gh/cchbgyhddsh/MineGloss@main/data/bedrock_official/zh_cn.json'
+];
 // 社区译名：优先线上仓库，失败回退 jsDelivr CDN 镜像
 const COMMUNITY_URLS = [
   'https://raw.githubusercontent.com/cchbgyhddsh/MineGloss/main/data/translations.json',
@@ -34,8 +43,13 @@ const WINDOW_SIZE = 30; // 滚动区域最多同时挂载的条目数，超出�
 const OVERSCAN_ABOVE = 5; // 窗口顶部额外保留的条目数，减少向上滚动时的重建频率
 
 let allEntries = [];          // 全部条目数据
-let officialEnUsData = {};    // 当前加载的英文原文原始数据
-let officialZhCnData = {};    // 当前加载的标准译文原始数据
+let officialEnUsData = {};    // 当前加载的 Java 版英文原文原始数据
+let officialZhCnData = {};    // 当前加载的 Java 版标准译文原始数据
+let officialBedrockEnUsData = {}; // 基岩版英文原文原始数据
+let officialBedrockZhCnData = {}; // 基岩版标准译文原始数据
+let officialBedrockLoaded = false;
+let officialBedrockLoading = false;
+let officialBedrockLoadPromise = null;
 let officialCommunityData = {}; // 当前加载的社区译名数据库数据
 let downloadLanguages = [];   // 当前加载的下载页可用语言列表
 const uploadedTranslationStates = new Map(); // 隐藏表：记录用户上传的新译名状态（itemKey -> pending/review）
@@ -1135,6 +1149,28 @@ async function fetchCommunity() {
   }
 }
 
+// 基岩版官方数据：启动时与 Java 版并行加载，失败时保留缓存
+function loadBedrockOfficialData() {
+  if (officialBedrockLoaded) return Promise.resolve();
+  if (officialBedrockLoadPromise) return officialBedrockLoadPromise;
+  officialBedrockLoading = true;
+  const cachedEn = readCache('bedrock_en_us');
+  const cachedZh = readCache('bedrock_zh_cn');
+  if (cachedEn) officialBedrockEnUsData = cachedEn || {};
+  if (cachedZh) officialBedrockZhCnData = cachedZh || {};
+  officialBedrockLoadPromise = Promise.allSettled([
+    loadWithCache('bedrock_en_us', BEDROCK_EN_US_URLS, { retries: IS_LOCAL_PREVIEW ? 0 : 1 }),
+    loadWithCache('bedrock_zh_cn', BEDROCK_ZH_CN_URLS, { retries: IS_LOCAL_PREVIEW ? 0 : 1 })
+  ]).then(([enRes, zhRes]) => {
+    if (enRes.status === 'fulfilled') officialBedrockEnUsData = enRes.value || {};
+    if (zhRes.status === 'fulfilled') officialBedrockZhCnData = zhRes.value || {};
+    officialBedrockLoaded = enRes.status === 'fulfilled' && zhRes.status === 'fulfilled';
+    officialBedrockLoading = false;
+    officialBedrockLoadPromise = null;
+  });
+  return officialBedrockLoadPromise;
+}
+
 // 下载页可用语言列表：从 data/languages.json 加载，失败时回退缓存
 async function fetchLanguages() {
   try {
@@ -1196,7 +1232,11 @@ function buildEntries(enUs, zhCn, communityData) {
     const exists = entry.community.some(c => c.translation === sub.translation);
     if (exists) continue; // 已入库，删除标签
     remaining.push(sub);
-    entry.community.push({ translation: sub.translation, downloads: 0, state: sub.state });
+    entry.community.push({
+      translation: sub.translation,
+      downloads: 0,
+      state: isOfficialTranslationText(sub.translation) ? undefined : sub.state
+    });
   }
 
   localSubmissions = remaining;
@@ -1246,7 +1286,8 @@ async function refreshData() {
   const [enUsRes, zhCnRes, communityRes] = await Promise.allSettled([
     loadWithCache('en_us', EN_US_URLS),
     loadWithCache('zh_cn', ZH_CN_URLS),
-    fetchCommunity()
+    fetchCommunity(),
+    loadBedrockOfficialData()
   ]);
 
   setLoading(false);
@@ -1272,15 +1313,44 @@ async function refreshData() {
 
 const TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
 
+// 四个原版文件（Java/基岩版英文原文与官方译名）中出现过的全部译文
+let officialTranslationValues = null;
+let officialTranslationRefs = null;
+
+function getOfficialTranslationValues() {
+  if (officialTranslationValues
+      && officialTranslationRefs
+      && officialTranslationRefs[0] === officialEnUsData
+      && officialTranslationRefs[1] === officialZhCnData
+      && officialTranslationRefs[2] === officialBedrockEnUsData
+      && officialTranslationRefs[3] === officialBedrockZhCnData) {
+    return officialTranslationValues;
+  }
+  const values = new Set();
+  for (const data of [officialEnUsData, officialZhCnData, officialBedrockEnUsData, officialBedrockZhCnData]) {
+    if (!data || typeof data !== 'object') continue;
+    for (const key in data) {
+      const value = data[key];
+      if (typeof value === 'string' && value) values.add(value);
+    }
+  }
+  officialTranslationValues = values;
+  officialTranslationRefs = [officialEnUsData, officialZhCnData, officialBedrockEnUsData, officialBedrockZhCnData];
+  return values;
+}
+
+function isOfficialTranslationText(text) {
+  return typeof text === 'string' && text.length > 0 && getOfficialTranslationValues().has(text);
+}
+
 // 社区译名项 HTML：批量渲染时用字符串拼接，比逐个 createElement 快得多
 function communityItemHtml(entryId, c, official, hideMeta = false) {
   const selected = selectedSet.has(itemKey(entryId, c.translation)) ? ' selected' : '';
-  const zhOfficial = Object.prototype.hasOwnProperty.call(officialZhCnData, entryId) ? officialZhCnData[entryId] : (official || '');
-  const isZhOfficial = !!c.translation && c.translation === zhOfficial;
+  const isOfficialTranslation = isOfficialTranslationText(c.translation);
   let tagHtml = '';
   let dlCountHtml = '';
   if (!hideMeta) {
-    if (isZhOfficial) {
+    if (isOfficialTranslation) {
       tagHtml = '<span class="tag tag-original">官方译名</span>';
     } else {
       const isPendingState = c.state === 'pending' || c.state === 'review';
@@ -1673,9 +1743,10 @@ function addPendingTranslation(entryId, translation) {
   const entry = findEntry(entryId);
   if (!entry) return;
   if (!entry.community) entry.community = [];
-  entry.community.push({ translation, downloads: 0, state: 'pending' });
+  const isOfficial = isOfficialTranslationText(translation);
+  entry.community.push({ translation, downloads: 0, state: isOfficial ? undefined : 'pending' });
 
-  if (!localSubmissions.some(s => s.entry_id === entryId && s.translation === translation)) {
+  if (!isOfficial && !localSubmissions.some(s => s.entry_id === entryId && s.translation === translation)) {
     localSubmissions.push({ entry_id: entryId, translation, state: 'pending' });
     saveLocalSubmissions(localSubmissions);
   }
@@ -1699,7 +1770,8 @@ function insertPendingIntoDom(entryId, translation) {
   const entryLi = document.querySelector(`.entry[data-entry-id="${entryId}"]`);
   if (!entryLi) return null;
   const choices = entryLi.querySelector('.choices');
-  const item = buildCommunityItem(entryId, { translation, downloads: 0, state: 'pending' });
+  const state = isOfficialTranslationText(translation) ? undefined : 'pending';
+  const item = buildCommunityItem(entryId, { translation, downloads: 0, state });
   choices.appendChild(item);
   return item;
 }
@@ -1878,7 +1950,7 @@ function submitNewTranslation(entryLi, selectNew = false) {
   if (!val) return;
 
   const entry = findEntry(entryId);
-  if (entry.official === val) {
+  if (entry.official === val || isOfficialTranslationText(val)) {
     showToast('译名与官方译名相同，无需修改', 'error');
     return;
   }
@@ -2058,7 +2130,8 @@ window.addEventListener('resize', () => requestAnimationFrame(updateListScrollba
 
 // 通用内部滚动容器自制滚动条：覆盖在容器右侧，不占布局宽度
 // getRectEl 可选：定位基准元素（例如输入框横向偏移时会 transform，需改用未偏移的外层容器定位）
-function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extraClass = '', getRectEl = getScrollEl) {
+// getClipEl 可选：裁剪容器，滚动条位置与长度会限制在其可见范围内，避免超出滚动区
+function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extraClass = '', getRectEl = getScrollEl, getClipEl = null) {
   const track = document.createElement('div');
   track.className = 'list-scrollbar overlay-scrollbar' + (extraClass ? ' ' + extraClass : '');
   track.setAttribute('aria-hidden', 'true');
@@ -2076,21 +2149,29 @@ function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extr
     if (!el) { track.classList.remove('active'); return; }
     const rectEl = getRectEl();
     const rect = (rectEl || el).getBoundingClientRect();
+    const clipEl = getClipEl ? getClipEl() : null;
+    const clipRect = clipEl ? clipEl.getBoundingClientRect() : null;
+    const topEdge = clipRect ? Math.max(rect.top, clipRect.top) : rect.top;
+    const bottomEdge = clipRect ? Math.min(rect.bottom, clipRect.bottom) : rect.bottom;
+    const leftEdge = clipRect ? Math.max(rect.left, clipRect.left) : rect.left;
+    const rightEdge = clipRect ? Math.min(rect.right, clipRect.right) : rect.right;
     const view = el.clientHeight;
     const total = el.scrollHeight;
     el.classList.toggle('is-scrollable', total > view + 4);
     const maxScroll = Math.max(0, total - view);
-    const trackH = Math.max(0, view - 16);
-    const visible = view > 0 && rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight
-      && rect.right > 0 && rect.left < window.innerWidth;
+    const visibleH = Math.max(0, bottomEdge - topEdge);
+    const trackH = Math.max(0, Math.min(view, visibleH) - 16);
+    const visible = view > 0 && rightEdge > leftEdge && bottomEdge > topEdge
+      && bottomEdge > 0 && topEdge < window.innerHeight
+      && rightEdge > 0 && leftEdge < window.innerWidth;
     if (!visible || total <= view + 4 || trackH < 40) {
       track.classList.remove('active');
       return;
     }
-    track.style.top = rect.top + 'px';
-    track.style.right = (window.innerWidth - rect.right) + 'px';
+    track.style.top = topEdge + 'px';
+    track.style.right = (window.innerWidth - rightEdge) + 'px';
     track.classList.add('active');
-    const thumbH = Math.max(36, Math.round(trackH * view / total));
+    const thumbH = Math.min(trackH, Math.max(36, Math.round(trackH * view / total)));
     const maxTravel = Math.max(1, trackH - thumbH);
     const top = 8 + (maxScroll > 0 ? (el.scrollTop / maxScroll) * maxTravel : 0);
     thumb.style.height = thumbH + 'px';
@@ -4239,6 +4320,7 @@ if (fileBtn && fileModal && fileList) {
   const pasteView = document.getElementById('file-paste-view');
   const uploadBtn = document.getElementById('file-upload-btn');
   const pasteBtn = document.getElementById('file-paste-btn');
+  const cancelBtn = document.getElementById('file-cancel-btn');
   const applyBtn = document.getElementById('file-apply-btn');
   const uploadInput = document.getElementById('file-upload-input');
   const uploadName = document.getElementById('file-upload-name');
@@ -4260,13 +4342,22 @@ if (fileBtn && fileModal && fileList) {
   const pasteCancelBtn = document.getElementById('file-paste-cancel');
   const pasteConfirmBtn = document.getElementById('file-paste-confirm');
 
-  // 文件列表顺序即组合顺序：内置原文、内置译文在前，用户添加的文件依次追加
+  // 文件列表顺序即组合顺序：Java 版 / 基岩版内置原文、译文在前，用户添加的文件依次追加
   const fileRecords = [
-    { id: 'english', name: '英文原文' },
-    { id: 'standard', name: '官方译名' }
+    { id: 'english', name: '英文原文（Java版）' },
+    { id: 'standard', name: '官方译名（Java版）' },
+    { id: 'bedrock-english', name: '英文原文（基岩版）' },
+    { id: 'bedrock-standard', name: '官方译名（基岩版）' }
   ];
-  // 各文件当前实际用途，开关状态统一由这里读取渲染
-  const fileModes = { english: 'source', standard: 'translation' };
+  // 各文件当前实际用途，开关状态统一由这里读取渲染；基岩版内置文件默认禁用
+  const fileModes = {
+    english: 'source',
+    standard: 'translation',
+    'bedrock-english': 'disabled',
+    'bedrock-standard': 'disabled'
+  };
+  const BUILTIN_FILE_IDS = new Set(['english', 'standard', 'bedrock-english', 'bedrock-standard']);
+  const BEDROCK_FILE_IDS = new Set(['bedrock-english', 'bedrock-standard']);
   const FILE_MODE_ORDER = ['source', 'translation', 'disabled'];
   const FILE_MODE_LABELS = { source: '原文', translation: '译文', disabled: '禁用' };
   let uploadSeq = 0;
@@ -4303,9 +4394,13 @@ if (fileBtn && fileModal && fileList) {
     fileList.innerHTML = fileRecords.map((record, idx) => {
       const mode = fileModes[record.id];
       const name = escapeHtml(record.name);
-      const isBuiltin = record.id === 'english' || record.id === 'standard';
+      const isBuiltin = BUILTIN_FILE_IDS.has(record.id);
       const data = getFileData(record);
       const count = data ? Object.keys(data).length : 0;
+      let countLabel = `${count} 条`;
+      if (BEDROCK_FILE_IDS.has(record.id) && !count) {
+        countLabel = officialBedrockLoading ? '加载中…' : (officialBedrockLoaded ? '0 条' : '未加载');
+      }
       return `<li class="file-item px-box${mode === 'disabled' ? ' is-disabled' : ''}" data-file="${escapeHtml(record.id)}">`
         + '<div class="file-main">'
         + `<div class="file-modes" role="group" aria-label="${name}用途">`
@@ -4320,7 +4415,7 @@ if (fileBtn && fileModal && fileList) {
         + '</div>'
         + '<span class="file-title">'
         + `<span class="file-name" data-tip="${name}">${name}</span>`
-        + `<span class="file-count">${count} 条</span>`
+        + `<span class="file-count">${countLabel}</span>`
         + '</span>'
         + '</div>'
         + '<div class="file-actions">'
@@ -4382,7 +4477,7 @@ if (fileBtn && fileModal && fileList) {
     if (idx < 0) return;
     const source = fileRecords[idx];
     const sourceData = getFileData(source);
-    if ((source.id === 'english' || source.id === 'standard') && !Object.keys(sourceData).length) {
+    if (BUILTIN_FILE_IDS.has(source.id) && !Object.keys(sourceData).length) {
       showToast('内置数据尚未加载完成，请稍后再试', 'info');
       return;
     }
@@ -4407,7 +4502,7 @@ if (fileBtn && fileModal && fileList) {
   }
 
   function deleteFileRecord(id) {
-    if (id === 'english' || id === 'standard') return;
+    if (BUILTIN_FILE_IDS.has(id)) return;
     const idx = fileRecords.findIndex(r => r.id === id);
     if (idx < 0) return;
     const mode = fileModes[id];
@@ -4435,8 +4530,28 @@ if (fileBtn && fileModal && fileList) {
     });
   }
 
+  let fileModalSnapshot = null;
+
+  function snapshotFileState() {
+    return {
+      records: fileRecords.map(record => ({ ...record })),
+      modes: { ...fileModes },
+      originalOnly: !!(originalOnlyCheck && originalOnlyCheck.checked)
+    };
+  }
+
+  function restoreFileState(snapshot) {
+    if (!snapshot) return;
+    fileRecords.splice(0, fileRecords.length, ...snapshot.records.map(record => ({ ...record })));
+    Object.keys(fileModes).forEach(key => { delete fileModes[key]; });
+    Object.assign(fileModes, snapshot.modes);
+    if (originalOnlyCheck) originalOnlyCheck.checked = snapshot.originalOnly;
+    renderFileList();
+  }
+
   function closeFileModal() {
     fileModal.hidden = true;
+    fileModalSnapshot = null;
     uploadToken++;
     uploadState = null;
     editingFileId = null;
@@ -4446,10 +4561,16 @@ if (fileBtn && fileModal && fileList) {
   }
 
   fileBtn.addEventListener('click', () => {
+    fileModalSnapshot = snapshotFileState();
     editingFileId = null;
     editingCandidateIdx = null;
     // 每次打开文件页面都回到列表顶部，避免沿用上次的滚动位置
     fileList.scrollTop = 0;
+    if (!officialBedrockLoaded) {
+      loadBedrockOfficialData().then(() => {
+        if (!fileModal.hidden) renderFileList();
+      });
+    }
     renderFileList();
     showFileView('main');
     fileModal.hidden = false;
@@ -5004,7 +5125,7 @@ if (fileBtn && fileModal && fileList) {
   });
 
   function openEditFile(record) {
-    if (record.id === 'english' || record.id === 'standard') return;
+    if (BUILTIN_FILE_IDS.has(record.id)) return;
     editingCandidateIdx = null;
     editingFileId = record.id;
     clearTimeout(pasteValidateTimer);
@@ -5043,6 +5164,8 @@ if (fileBtn && fileModal && fileList) {
     if (record.data) return record.data;
     if (record.id === 'english') return officialEnUsData || {};
     if (record.id === 'standard') return officialZhCnData || {};
+    if (record.id === 'bedrock-english') return officialBedrockEnUsData || {};
+    if (record.id === 'bedrock-standard') return officialBedrockZhCnData || {};
     return {};
   }
 
@@ -5065,6 +5188,11 @@ if (fileBtn && fileModal && fileList) {
       });
       return;
     }
+    // 四个原版文件中已有的译名仅展示为官方译名，不标记待提交/待审核
+    if (isOfficialTranslationText(value)) {
+      entry.community.push({ translation: value, downloads: 0, state: undefined });
+      return;
+    }
     // 数据库中不存在：优先沿用隐藏表/本地提交记录的状态，否则记为待提交并写入隐藏表
     const stateKey = itemKey(entry.id, value);
     const existingSub = localSubmissions.find(s => s.entry_id === entry.id && s.translation === value);
@@ -5082,7 +5210,14 @@ if (fileBtn && fileModal && fileList) {
     const byId = new Map();
     const originalKeys = new Set([
       ...Object.keys(officialEnUsData || {}),
-      ...Object.keys(officialZhCnData || {})
+      ...Object.keys(officialZhCnData || {}),
+      ...Object.keys(officialBedrockEnUsData || {}),
+      ...Object.keys(officialBedrockZhCnData || {})
+    ]);
+    // 「仅使用原版键」以两个英文原文文件为准
+    const originalSourceKeys = new Set([
+      ...Object.keys(officialEnUsData || {}),
+      ...Object.keys(officialBedrockEnUsData || {})
     ]);
     const originalOnly = !!(originalOnlyCheck && originalOnlyCheck.checked);
     for (const record of fileRecords) {
@@ -5092,7 +5227,7 @@ if (fileBtn && fileModal && fileList) {
       const slot = mode === 'source' ? 'source' : 'official';
       for (const [key, value] of Object.entries(data)) {
         if (!key || typeof value !== 'string') continue;
-        if (originalOnly && !originalKeys.has(key)) continue;
+        if (originalOnly && !originalSourceKeys.has(key)) continue;
         // 判定一：此键已有则写入，否则创建新键
         let entry = byId.get(key);
         if (!entry) {
@@ -5134,7 +5269,7 @@ if (fileBtn && fileModal && fileList) {
       entry.community.push({
         translation: sub.translation,
         downloads: 0,
-        state: sub.state || 'pending'
+        state: isOfficialTranslationText(sub.translation) ? undefined : (sub.state || 'pending')
       });
     }
     // 最后使用云端 translation.json 填充右侧社区译名，仅填充已存在的键
@@ -5169,6 +5304,12 @@ if (fileBtn && fileModal && fileList) {
     showToast(entries.length ? `已应用：共 ${entries.length} 条` : '未生成任何卡片', entries.length ? 'success' : 'info');
   }
 
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => {
+      restoreFileState(fileModalSnapshot);
+      closeFileModal();
+    });
+  }
   applyBtn.addEventListener('click', applyFileSelection);
 
   downloadRuleProvider = () => fileRecords.map(record => {
@@ -5191,13 +5332,14 @@ document.getElementById('submit-all-btn').addEventListener('click', async () => 
   const pending = [];
   for (const e of allEntries) {
     const hasOfficialKey = Object.prototype.hasOwnProperty.call(officialEnUsData, e.id)
-      || Object.prototype.hasOwnProperty.call(officialZhCnData, e.id);
+      || Object.prototype.hasOwnProperty.call(officialZhCnData, e.id)
+      || Object.prototype.hasOwnProperty.call(officialBedrockEnUsData, e.id)
+      || Object.prototype.hasOwnProperty.call(officialBedrockZhCnData, e.id);
     if (!hasOfficialKey) continue; // 拒绝原版不存在的键
-    const officialTranslation = Object.prototype.hasOwnProperty.call(officialZhCnData, e.id) ? officialZhCnData[e.id] : '';
     for (const c of (e.community || [])) {
       if (c.state !== 'pending') continue;
       if (!c.translation) continue;
-      if (c.translation === officialTranslation) continue; // 拒绝与原版译文相同的更改
+      if (isOfficialTranslationText(c.translation)) continue; // 四个原版文件已有的译名不再提交
       pending.push({ id: e.id, translation: c.translation });
     }
   }
@@ -5252,9 +5394,21 @@ const DOWNLOAD_RULE_LABELS = {
   hidden: '隐藏',
   disabled: '禁用'
 };
+const downloadBodyEl = document.querySelector('.download-body');
+const downloadBodyScrollbar = downloadBodyEl
+  ? createOverlayScrollbar(() => downloadBodyEl, [downloadBodyEl], [downloadBodyEl], 114, 'overlay-scrollbar--download-body')
+  : null;
 const downloadRuleListEl = document.getElementById('rule-list');
 const downloadRuleScrollbar = downloadRuleListEl
-  ? createOverlayScrollbar(() => downloadRuleListEl, [downloadRuleListEl], [downloadRuleListEl], 115, 'overlay-scrollbar--rule-list')
+  ? createOverlayScrollbar(
+    () => downloadRuleListEl,
+    [downloadRuleListEl, downloadBodyEl],
+    [downloadRuleListEl],
+    115,
+    'overlay-scrollbar--rule-list',
+    () => downloadRuleListEl,
+    () => downloadBodyEl
+  )
   : null;
 const downloadLangMenuEl = document.getElementById('lang-menu');
 const downloadLangScrollbar = downloadLangMenuEl
@@ -5350,6 +5504,164 @@ function buildDownloadLanguageMap(selectionKeys, rules) {
   return map;
 }
 
+// 资源包图标裁剪：在 256×256 画布中拖动、缩放图片，确认后统一转换为 PNG
+function openIconCropper(img) {
+  const overlay = document.getElementById('icon-crop-modal');
+  const canvas = document.getElementById('icon-crop-canvas');
+  const zoomInput = document.getElementById('icon-crop-zoom');
+  const info = document.getElementById('icon-crop-info');
+  const cancelBtn = document.getElementById('icon-crop-cancel');
+  const confirmBtn = document.getElementById('icon-crop-confirm');
+  if (!overlay || !canvas) return Promise.resolve(null);
+  const SIZE = canvas.width;
+  const ctx = canvas.getContext('2d');
+  const imgW = img.naturalWidth || img.width || 1;
+  const imgH = img.naturalHeight || img.height || 1;
+  const baseScale = Math.max(SIZE / imgW, SIZE / imgH);
+  let scale = 1;
+  let offsetX = (SIZE - imgW * baseScale) / 2;
+  let offsetY = (SIZE - imgH * baseScale) / 2;
+  let drag = null;
+
+  function clamp() {
+    const w = imgW * baseScale * scale;
+    const h = imgH * baseScale * scale;
+    offsetX = w <= SIZE ? (SIZE - w) / 2 : Math.min(0, Math.max(SIZE - w, offsetX));
+    offsetY = h <= SIZE ? (SIZE - h) / 2 : Math.min(0, Math.max(SIZE - h, offsetY));
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, offsetX, offsetY, imgW * baseScale * scale, imgH * baseScale * scale);
+  }
+
+  function syncZoomSlider() {
+    if (!zoomInput) return;
+    const slider = zoomInput.closest('ore-slider');
+    if (!slider) return;
+    const min = parseFloat(zoomInput.min) || 0;
+    const max = parseFloat(zoomInput.max) || 1;
+    const value = parseFloat(zoomInput.value) || min;
+    const ratio = max > min ? (value - min) / (max - min) : 0;
+    slider.style.setProperty('--ore-slider-progress-end', String(Math.min(1, Math.max(0, ratio))));
+  }
+
+  function setScale(next) {
+    next = Math.min(4, Math.max(1, next));
+    if (!Number.isFinite(next) || Math.abs(next - scale) < 0.0001) return;
+    const ratio = next / scale;
+    offsetX = SIZE / 2 - (SIZE / 2 - offsetX) * ratio;
+    offsetY = SIZE / 2 - (SIZE / 2 - offsetY) * ratio;
+    scale = next;
+    if (zoomInput) zoomInput.value = String(scale);
+    syncZoomSlider();
+    clamp();
+    draw();
+  }
+
+  function onPointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, ox: offsetX, oy: offsetY };
+    if (canvas.setPointerCapture) {
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+    }
+  }
+
+  function onPointerMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const rect = canvas.getBoundingClientRect();
+    const factor = SIZE / (rect.width || SIZE);
+    offsetX = drag.ox + (e.clientX - drag.x) * factor;
+    offsetY = drag.oy + (e.clientY - drag.y) * factor;
+    clamp();
+    draw();
+  }
+
+  function onPointerUp(e) {
+    if (drag && e.pointerId === drag.id) drag = null;
+  }
+
+  function onWheel(e) {
+    e.preventDefault();
+    setScale(scale * Math.exp(-e.deltaY * 0.0015));
+  }
+
+  function onZoomInput() {
+    setScale(parseFloat(zoomInput.value));
+  }
+
+  return new Promise(resolve => {
+    function cleanup() {
+      overlay.hidden = true;
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('wheel', onWheel);
+      zoomInput?.removeEventListener('input', onZoomInput);
+      cancelBtn?.removeEventListener('click', onCancel);
+      confirmBtn?.removeEventListener('click', onConfirm);
+      overlay.removeEventListener('click', onOverlay);
+      document.removeEventListener('keydown', onKey, true);
+      drag = null;
+    }
+    function finish(result) {
+      cleanup();
+      resolve(result);
+    }
+    function onCancel() { finish(null); }
+    function onOverlay(e) { if (e.target === overlay) onCancel(); }
+    function onConfirm() {
+      const out = document.createElement('canvas');
+      out.width = SIZE;
+      out.height = SIZE;
+      out.getContext('2d').drawImage(canvas, 0, 0);
+      out.toBlob(blob => {
+        if (!blob) { finish(null); return; }
+        blob.arrayBuffer().then(buffer => {
+          finish({ blob, bytes: new Uint8Array(buffer), width: SIZE, height: SIZE });
+        }).catch(() => finish(null));
+      }, 'image/png');
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+        return;
+      }
+      if (e.key === 'Enter') {
+        if (e.target instanceof Element && e.target.closest('button, ore-button, input[type="range"]')) return;
+        e.preventDefault();
+        onConfirm();
+      }
+    }
+
+    scale = 1;
+    offsetX = (SIZE - imgW * baseScale) / 2;
+    offsetY = (SIZE - imgH * baseScale) / 2;
+    if (zoomInput) zoomInput.value = '1';
+    syncZoomSlider();
+    if (info) info.textContent = `原图 ${imgW}×${imgH}，将输出 256×256 PNG`;
+    clamp();
+    draw();
+    overlay.hidden = false;
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    zoomInput?.addEventListener('input', onZoomInput);
+    cancelBtn?.addEventListener('click', onCancel);
+    confirmBtn?.addEventListener('click', onConfirm);
+    overlay.addEventListener('click', onOverlay);
+    document.addEventListener('keydown', onKey, true);
+  });
+}
+
 // 下载前弹窗：填写 zip 文件名（必填）与描述（可选），取消返回 null
 function promptDownloadOptions() {
   const overlay = document.getElementById('download-modal');
@@ -5369,9 +5681,88 @@ function promptDownloadOptions() {
   const langMenu = document.getElementById('lang-menu');
   const ruleList = downloadRuleListEl;
   const editionSwitch = document.getElementById('download-edition-switch');
+  const iconInput = document.getElementById('zip-icon-input');
+  const iconPickBtn = document.getElementById('zip-icon-pick');
+  const iconRemoveBtn = document.getElementById('zip-icon-remove');
+  const iconPreviewImg = document.getElementById('zip-icon-img');
+  const iconPlaceholder = document.getElementById('zip-icon-placeholder');
+  const iconInfo = document.getElementById('zip-icon-info');
+  const ICON_INFO_DEFAULT = iconInfo ? iconInfo.textContent : '';
 
   let edition = 'java';
   let rules = downloadRuleProvider ? downloadRuleProvider() : [];
+  let packIconBytes = null;
+  let iconPreviewUrl = '';
+  let iconLoadToken = 0;
+
+  function resetIconState() {
+    iconLoadToken++;
+    packIconBytes = null;
+    if (iconPreviewUrl) {
+      URL.revokeObjectURL(iconPreviewUrl);
+      iconPreviewUrl = '';
+    }
+    if (iconPreviewImg) {
+      iconPreviewImg.hidden = true;
+      iconPreviewImg.removeAttribute('src');
+    }
+    if (iconPlaceholder) iconPlaceholder.hidden = false;
+    if (iconRemoveBtn) iconRemoveBtn.hidden = true;
+    if (iconInfo) iconInfo.textContent = ICON_INFO_DEFAULT;
+  }
+
+  function handleIconFile(file) {
+    if (!file) return;
+    const looksLikeImage = /^image\//i.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || '');
+    if (!looksLikeImage) {
+      showToast('请选择图片文件', 'error');
+      return;
+    }
+    const token = ++iconLoadToken;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = async () => {
+      if (token !== iconLoadToken) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      const result = await openIconCropper(img);
+      URL.revokeObjectURL(url);
+      if (token !== iconLoadToken) return;
+      if (!result) return;
+      packIconBytes = result.bytes;
+      if (iconPreviewUrl) URL.revokeObjectURL(iconPreviewUrl);
+      iconPreviewUrl = URL.createObjectURL(result.blob);
+      if (iconPreviewImg) {
+        iconPreviewImg.src = iconPreviewUrl;
+        iconPreviewImg.hidden = false;
+      }
+      if (iconPlaceholder) iconPlaceholder.hidden = true;
+      if (iconRemoveBtn) iconRemoveBtn.hidden = false;
+      if (iconInfo) iconInfo.textContent = `${result.width}×${result.height} PNG`;
+      showToast('已设置资源包图标', 'success');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      if (token !== iconLoadToken) return;
+      showToast('图片读取失败，请更换图片', 'error');
+    };
+    img.src = url;
+  }
+
+  function onIconPickClick() {
+    iconInput?.click();
+  }
+
+  function onIconInputChange() {
+    const file = iconInput && iconInput.files && iconInput.files[0];
+    if (iconInput) iconInput.value = '';
+    handleIconFile(file);
+  }
+
+  function onIconRemoveClick() {
+    resetIconState();
+  }
 
   function getLanguageCodeForEdition(entry) {
     return edition === 'bedrock' && entry.bedrockCode ? entry.bedrockCode : entry.code;
@@ -5534,7 +5925,10 @@ function promptDownloadOptions() {
     if (!open) setLangMenuOpen(false);
     if (open) {
       renderRules();
-      requestAnimationFrame(() => downloadRuleScrollbar?.schedule());
+      requestAnimationFrame(() => {
+        downloadBodyScrollbar?.schedule();
+        downloadRuleScrollbar?.schedule();
+      });
     }
   }
 
@@ -5595,11 +5989,13 @@ function promptDownloadOptions() {
   nameInput.value = '';
   descInput.value = '';
   error.hidden = true;
+  resetIconState();
   setEdition('java');
   setAdvanced(false);
   renderRules();
   if (langPicker) dropdownClosers.set(langPicker, () => setLangMenuOpen(false));
   overlay.hidden = false;
+  downloadBodyScrollbar?.schedule();
   downloadRuleScrollbar?.schedule();
   nameInput.focus();
   nameInput.select();
@@ -5607,6 +6003,8 @@ function promptDownloadOptions() {
   return new Promise(resolve => {
     function cleanup() {
       overlay.hidden = true;
+      downloadBodyScrollbar?.schedule();
+      downloadRuleScrollbar?.schedule();
       confirmBtn.removeEventListener('click', onConfirm);
       cancelBtn.removeEventListener('click', onCancel);
       overlay.removeEventListener('click', onOverlay);
@@ -5618,7 +6016,11 @@ function promptDownloadOptions() {
       langTrigger?.removeEventListener('click', onLangTriggerClick);
       langMenu?.removeEventListener('click', onLangMenuClick);
       langCodeInput?.removeEventListener('input', syncLanguageNameFromCode);
+      iconPickBtn?.removeEventListener('click', onIconPickClick);
+      iconRemoveBtn?.removeEventListener('click', onIconRemoveClick);
+      iconInput?.removeEventListener('change', onIconInputChange);
       if (langPicker) dropdownClosers.delete(langPicker);
+      resetIconState();
       setLangMenuOpen(false);
       document.body.classList.remove('lang-menu-open');
       hideTip();
@@ -5649,6 +6051,7 @@ function promptDownloadOptions() {
         langNameInput?.focus();
         return;
       }
+      const iconPng = packIconBytes ? new Uint8Array(packIconBytes) : null;
       cleanup();
       resolve({
         name: name + (edition === 'bedrock' ? '.mcpack' : '.zip'),
@@ -5656,12 +6059,16 @@ function promptDownloadOptions() {
         edition,
         languageCode,
         languageName,
+        iconPng,
         rules: rules.map(rule => ({ ...rule }))
       });
     }
     function onCancel() { cleanup(); resolve(null); }
     function onOverlay(e) { if (e.target === overlay) onCancel(); }
     function onKey(e) {
+      // 裁剪弹窗打开时由裁剪弹窗自行处理按键，避免同时关闭下载弹窗
+      const cropModal = document.getElementById('icon-crop-modal');
+      if (cropModal && !cropModal.hidden) return;
       if (e.key === 'Escape') { onCancel(); }
       else if (e.key === 'Enter') {
         // 焦点在按钮上时交给按钮自身的 Enter 行为，避免误触发下载
@@ -5680,6 +6087,9 @@ function promptDownloadOptions() {
     langTrigger?.addEventListener('click', onLangTriggerClick);
     langMenu?.addEventListener('click', onLangMenuClick);
     langCodeInput?.addEventListener('input', syncLanguageNameFromCode);
+    iconPickBtn?.addEventListener('click', onIconPickClick);
+    iconRemoveBtn?.addEventListener('click', onIconRemoveClick);
+    iconInput?.addEventListener('change', onIconInputChange);
   });
 }
 
@@ -5785,6 +6195,10 @@ document.getElementById('download-btn').addEventListener('click', async () => {
   try {
     const zip = new JSZip();
     packing?.status('正在生成译名内容…');
+    if (options.iconPng) {
+      const iconName = options.edition === 'bedrock' ? 'pack_icon.png' : 'pack.png';
+      zip.file(iconName, options.iconPng, { binary: true });
+    }
     const languageCode = options.languageCode || DOWNLOAD_LANGUAGE_DEFAULT.code;
     if (options.edition === 'bedrock') {
       // 基岩版资源包：manifest.json + texts/<语言代码>.lang + texts/languages.json
@@ -6134,7 +6548,7 @@ autoReplaceRun.addEventListener('click', () => {
     if (!entry.official || !entry.official.includes(from)) continue;
     matched++;
     const next = entry.official.split(from).join(to);
-    if (!next || (entry.community || []).some(c => c.translation === next)) { skipped++; continue; }
+    if (!next || entry.official === next || isOfficialTranslationText(next) || (entry.community || []).some(c => c.translation === next)) { skipped++; continue; }
     addPendingTranslation(entry.id, next);
     insertPendingIntoDom(entry.id, next);
     added++;
