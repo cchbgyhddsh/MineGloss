@@ -1,14 +1,14 @@
-// 同步 Mojang 官方语言数据到 data/official/
+// 同步 Mojang Java 版官方语言数据到 data/java_official/
 // 逻辑对齐 minecraft-bilin 的 src/fetch_jar.py：
 //   - 默认取 version_manifest_v2.json 的 latest.release
 //   - 语言文件优先从 assetIndex 指向的资源 CDN 下载（sha1 校验）
 //   - assetIndex 中缺失的语言（如 en_us）从 client.jar 的 assets/minecraft/lang/ 解包
-// 产物：data/official/en_us.json、zh_cn.json、manifest.json
+// 产物：data/java_official/en_us.json、zh_cn.json、manifest.json
 //
 // 用法：
-//   node .github/scripts/update-official-data.mjs            # 最新正式版
-//   node .github/scripts/update-official-data.mjs --version 26.4
-//   node .github/scripts/update-official-data.mjs --dry-run  # 只打印版本与地址
+//   node .github/scripts/update-java-official-data.mjs            # 最新正式版
+//   node .github/scripts/update-java-official-data.mjs --version 26.4
+//   node .github/scripts/update-java-official-data.mjs --dry-run  # 只打印版本与地址
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +23,7 @@ const LANG_PREFIX = 'minecraft/lang/';
 const TARGET_LANGS = ['en_us', 'zh_cn'];
 
 const ROOT = path.resolve('.');
-const OUT_DIR = path.join(ROOT, 'data', 'official');
+const OUT_DIR = path.join(ROOT, 'data', 'java_official');
 
 function parseArgs(argv) {
   const args = { version: null, dryRun: false };

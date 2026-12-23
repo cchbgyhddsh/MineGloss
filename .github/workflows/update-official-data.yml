@@ -23,18 +23,22 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Sync official language data
-        run: node .github/scripts/update-official-data.mjs
+      - name: Sync Java official language data
+        run: node .github/scripts/update-java-official-data.mjs
+
+      - name: Sync Bedrock official language data
+        run: node .github/scripts/update-bedrock-official-data.mjs
 
       - name: Commit changes
         run: |
-          if [ -z "$(git status --porcelain data/official)" ]; then
+          if [ -z "$(git status --porcelain data/java_official data/bedrock_official)" ]; then
             echo "No changes"
             exit 0
           fi
-          VERSION=$(node -p "require('./data/official/manifest.json').mcVersion")
+          JAVA_VERSION=$(node -p "require('./data/java_official/manifest.json').mcVersion")
+          BEDROCK_VERSION=$(node -p "require('./data/bedrock_official/manifest.json').bedrockVersion || 'latest'")
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/official
-          git commit -m "chore: sync official lang data to Minecraft ${VERSION}"
+          git add data/java_official data/bedrock_official
+          git commit -m "chore: sync official lang data (Java ${JAVA_VERSION}, Bedrock ${BEDROCK_VERSION})"
           git push origin HEAD:main
