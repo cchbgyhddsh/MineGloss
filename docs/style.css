@@ -564,6 +564,20 @@ html[data-theme="light"] ore-button:not([disabled], [form-disabled], :active, [p
 html[data-theme="light"] ore-button[color="secondary"]:not([disabled], [form-disabled], :active, [pressed]) {
   --ore-button-shadow: #b3a996;
 }
+/* 黄色操作按钮：上传、粘贴等操作统一使用与黄色滑块一致的色板 */
+ore-button.btn-yellow {
+  --ore-button-background-default: #e4bd55;
+  --ore-button-background-hover: #edd06f;
+  --ore-button-background-pressed: #d3aa45;
+  --ore-button-highlight-default: #f6e2a3;
+  --ore-button-highlight-hover: #fbf0c8;
+  --ore-button-highlight-pressed: #ecd98f;
+  --ore-button-foreground: #2c2105;
+}
+html[data-theme] ore-button.btn-yellow {
+  --ore-button-border: #bf9732;
+  --ore-button-shadow: #b58c2c;
+}
 
 /* 开关边框同样跟随主题与按钮边框色保持一致，避免纯黑描边 */
 html[data-theme="dark"] ore-switch:not([disabled], [form-disabled]) {
@@ -675,6 +689,17 @@ html[data-theme="light"] .rule-mode-switch {
 }
 /* 缩小 OreUI 开关比例，与旁边的说明文字大小协调 */
 .mc-switch ore-switch { --ore-switch-unit: 1.5px; }
+/* 仅使用原版键、忽略已有选择项开关：关闭时滑轨配色与文件用途开关保持一致 */
+html[data-theme="dark"] #file-original-only:not([checked]),
+html[data-theme="dark"] #auto-select-ignore:not([checked]) {
+  --ore-switch-track-background: var(--ore-color-neutral-background);
+  --ore-switch-track-highlight: var(--ore-color-neutral-highlight);
+}
+html[data-theme="light"] #file-original-only:not([checked]),
+html[data-theme="light"] #auto-select-ignore:not([checked]) {
+  --ore-switch-track-background: #e2dacd;
+  --ore-switch-track-highlight: #f2ece2;
+}
 .mc-switch-label { pointer-events: none; }
 
 #download-btn,
@@ -3169,8 +3194,8 @@ html.code-fullscreen-open {
   overflow: hidden;
   scrollbar-gutter: auto;
 }
-/* 全屏时将状态 / 错误提示栏固定在编辑器底部 */
-.code-editor.is-fullscreen > .file-view-status {
+/* 状态 / 错误提示栏固定在编辑器底部，普通与全屏模式保持同一显示效果 */
+.code-editor > .file-view-status {
   flex: none;
   height: auto;
   max-height: 6.5em;
@@ -3182,7 +3207,7 @@ html.code-fullscreen-open {
   font-size: 0.8rem;
   line-height: 1.45;
 }
-.code-editor.is-fullscreen > .file-view-status[hidden] { display: none; }
+.code-editor > .file-view-status[hidden] { display: none; }
 
 /* ---------- 清空缓存确认弹窗 ---------- */
 .reset-warning {
@@ -3210,6 +3235,7 @@ html.code-fullscreen-open {
   overflow-y: auto;
   scrollbar-width: none;
 }
+.submit-preview-list[hidden] { display: none; }
 .submit-preview-item + .submit-preview-item {
   margin-top: 0.4rem;
 }
@@ -3222,10 +3248,26 @@ html.code-fullscreen-open {
   --px-border: var(--border);
 }
 
+/* 没有待提交译名：沿用加载失败提示的警示卡片样式，内容居中显示 */
 .submit-preview-empty {
+  --px-border: var(--amber-border);
+  --px-fill: var(--amber-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   margin: 0 0 0.7rem;
-  font-size: 0.82rem;
-  color: var(--text-faint);
+  padding: 0.85rem 1rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--amber-text);
+  text-align: center;
+}
+.submit-preview-empty svg {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  display: block;
 }
 .submit-preview-empty[hidden] { display: none; }
 

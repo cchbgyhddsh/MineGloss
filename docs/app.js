@@ -1556,6 +1556,11 @@ function scrollByPx(delta) {
   else window.scrollBy(0, delta);
 }
 
+function setScrollPos(pos) {
+  if (isNarrow()) document.getElementById('entries-section').scrollTop = pos;
+  else window.scrollTo(0, pos);
+}
+
 // 挂载 [start, end) 区间条目，用上下占位条补齐其余部分的高度
 function mountWindow(start, end) {
   const list = document.getElementById('entries-list');
@@ -1816,16 +1821,64 @@ let scrollJumpToken = 0;
 // 定位流程进行中：暂停滚动驱动的窗口重建，避免重建后的对齐校正与定位抢滚动位置
 let jumpInProgress = false;
 
-// 定位到指定条目：按索引挂载目标附近窗口 → 居中 → 逐帧校正余差
+// 跳转落点入场动画：仅做淡入，不改变位置，避免出现跳动感
+function playJumpArrival(el) {
+  if (!el || typeof el.animate !== 'function') return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.animate(
+    [
+      { opacity: 0.6 },
+      { opacity: 1 }
+    ],
+    { duration: 220, easing: 'ease-out' }
+  );
+}
+
+// 定位落点校正：连续多帧修正余差，布局稳定后再校验一次，全程暂停窗口重建避免定位被带偏
+function settleJumpPosition(token, measure, onDone, onSettled) {
+  let frames = 0;
+  const finish = () => {
+    if (token !== scrollJumpToken) return;
+    jumpInProgress = false;
+    if (onDone) onDone();
+  };
+  const settle = () => {
+    if (token !== scrollJumpToken) return;
+    const residual = measure();
+    if (Math.abs(residual) <= 1 || frames++ >= 10) {
+      if (onSettled) onSettled();
+      setTimeout(() => {
+        if (token !== scrollJumpToken) return;
+        const late = measure();
+        if (Math.abs(late) <= 1) { finish(); return; }
+        scrollByPx(late);
+        requestAnimationFrame(() => {
+          if (token !== scrollJumpToken) return;
+          const last = measure();
+          if (Math.abs(last) > 1) scrollByPx(last);
+          finish();
+        });
+      }, 140);
+      return;
+    }
+    scrollByPx(residual);
+    requestAnimationFrame(settle);
+  };
+  requestAnimationFrame(settle);
+}
+
+// 定位到指定条目：按索引挂载目标附近窗口 → 平滑滚动或立即定位 → 逐帧校正余差 → 高亮入场
 function scrollToEntry(idx, flash = true) {
   const entry = filteredEntries[idx];
   if (!entry) return;
   const token = ++scrollJumpToken;
   jumpInProgress = true;
   const section = document.getElementById('entries-section');
+  if (prefixDirty) rebuildPrefix();
 
   const start = Math.max(0, idx - OVERSCAN_ABOVE);
-  mountWindow(start, Math.min(filteredEntries.length, start + WINDOW_SIZE));
+  const end = Math.min(filteredEntries.length, start + WINDOW_SIZE);
+  mountWindow(start, end);
   const el = document.querySelector(`.entry[data-entry-id="${CSS.escape(entry.id)}"]`);
   if (!el) { jumpInProgress = false; return; }
 
@@ -1845,23 +1898,53 @@ function scrollToEntry(idx, flash = true) {
     return rect.top - inset;
   };
 
-  scrollByPx(measure());
+  const delta = measure();
+  // 目标窗口完整处于挂载范围内时平滑滚动过去，远距离跳转则直接定位后播放入场动画
+  const viewH = isNarrow() ? section.clientHeight : window.innerHeight;
+  const viewTop = viewportPosInList();
+  const targetViewTop = viewTop + delta;
+  const winStart = prefixOffsets[start] || 0;
+  const winEnd = prefixOffsets[end] || winStart;
+  const fullyMounted = viewTop >= winStart - 1 && targetViewTop >= winStart - 1
+    && viewTop + viewH <= winEnd + 1 && targetViewTop + viewH <= winEnd + 1;
+  const canSmoothScroll = Math.abs(delta) > 2 && Math.abs(delta) <= viewH * 2.5 && fullyMounted;
 
-  if (flash) {
-    el.classList.add('flash');
-    setTimeout(() => el.classList.remove('flash'), 1200);
-  }
-
-  // 挂载后字体/换行可能微调高度，连续多帧校正余差
-  let frames = 0;
-  const settle = () => {
+  const showArrival = () => {
     if (token !== scrollJumpToken) return;
-    const delta = measure();
-    if (Math.abs(delta) <= 1 || frames++ >= 10) { jumpInProgress = false; return; }
-    scrollByPx(delta);
-    requestAnimationFrame(settle);
+    if (flash) {
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1200);
+      playJumpArrival(el);
+    }
   };
-  requestAnimationFrame(settle);
+
+  const finishJump = () => {
+    // 跳转落点稳定后记录「回到刚才位置」的重置基准
+    if (backTopMode === 'back' && backTopAwaitingJump) {
+      backTopAnchorPos = currentScrollPos();
+      backTopAwaitingJump = false;
+      updateBackTopButton();
+    }
+  };
+
+  if (canSmoothScroll) {
+    const startPos = currentScrollPos();
+    const endPos = startPos + delta;
+    const duration = Math.min(280, Math.max(140, Math.abs(delta) * 0.35));
+    const t0 = performance.now();
+    const step = (now) => {
+      if (token !== scrollJumpToken) return;
+      const progress = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setScrollPos(startPos + (endPos - startPos) * eased);
+      if (progress < 1) requestAnimationFrame(step);
+      else settleJumpPosition(token, measure, finishJump, showArrival);
+    };
+    requestAnimationFrame(step);
+  } else {
+    scrollByPx(delta);
+    settleJumpPosition(token, measure, finishJump, showArrival);
+  }
 }
 
 document.addEventListener('click', (e) => {
@@ -1880,6 +1963,7 @@ document.addEventListener('click', (e) => {
       setTimeout(() => changeItem.classList.remove('flash-error'), 1200);
       return;
     }
+    rememberPositionForChangeJump();
     showEntriesPanel(); // 确认条目存在后再切换窄屏左右面板
     scrollToEntry(idx);
     return;
@@ -2127,6 +2211,41 @@ scrollbarResizeObserver.observe(document.getElementById('entries-section'));
 scrollbarResizeObserver.observe(document.getElementById('top-bar'));
 scrollbarResizeObserver.observe(document.body);
 window.addEventListener('resize', () => requestAnimationFrame(updateListScrollbar));
+
+// 列表上移 / 下移通用处理：重新排序后自动滚动使被点击项保持在原屏幕位置（头尾无法滚动时除外），
+// 并用 FLIP 让交换与被滚动带动的条目平滑过渡
+function reorderListWithMotion(listEl, itemSelector, dataKey, movedId, applyReorder) {
+  if (!listEl) { applyReorder(); return; }
+  const prevRects = new Map();
+  let movedPrevRect = null;
+  listEl.querySelectorAll(itemSelector).forEach(item => {
+    const id = item.dataset[dataKey];
+    const rect = item.getBoundingClientRect();
+    prevRects.set(id, rect);
+    if (id === movedId) movedPrevRect = rect;
+  });
+  applyReorder();
+  const items = listEl.querySelectorAll(itemSelector);
+  const movedItem = Array.from(items).find(item => item.dataset[dataKey] === movedId);
+  if (movedItem && movedPrevRect) {
+    const contentTop = movedItem.getBoundingClientRect().top + listEl.scrollTop;
+    const desiredScroll = contentTop - movedPrevRect.top;
+    const maxScroll = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+    const clamped = Math.max(0, Math.min(maxScroll, desiredScroll));
+    if (Math.abs(clamped - listEl.scrollTop) > 0.5) listEl.scrollTop = clamped;
+  }
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  items.forEach(item => {
+    const prev = prevRects.get(item.dataset[dataKey]);
+    if (!prev || typeof item.animate !== 'function') return;
+    const dy = prev.top - item.getBoundingClientRect().top;
+    if (Math.abs(dy) < 1) return;
+    item.animate(
+      [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
+      { duration: 180, easing: 'cubic-bezier(0.22, 0.9, 0.28, 1)' }
+    );
+  });
+}
 
 // 通用内部滚动容器自制滚动条：覆盖在容器右侧，不占布局宽度
 // getRectEl 可选：定位基准元素（例如输入框横向偏移时会 transform，需改用未偏移的外层容器定位）
@@ -2657,6 +2776,7 @@ function promptSubmitConfirm(pending) {
     `;
     list.appendChild(li);
   }
+  list.hidden = pending.length === 0;
   empty.hidden = pending.length > 0;
   overlay.hidden = false;
   cancelBtn.focus();
@@ -4452,23 +4572,9 @@ if (fileBtn && fileModal && fileList) {
     const idx = fileRecords.findIndex(r => r.id === id);
     const target = idx + delta;
     if (idx < 0 || target < 0 || target >= fileRecords.length) return;
-    // FLIP：记录移动前各行的位置，重排后让行从原位置平滑滑到新位置
-    const prevRects = new Map();
-    fileList.querySelectorAll('.file-item').forEach(item => {
-      prevRects.set(item.dataset.file, item.getBoundingClientRect());
-    });
-    [fileRecords[idx], fileRecords[target]] = [fileRecords[target], fileRecords[idx]];
-    renderFileList();
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    fileList.querySelectorAll('.file-item').forEach(item => {
-      const prev = prevRects.get(item.dataset.file);
-      if (!prev || typeof item.animate !== 'function') return;
-      const dy = prev.top - item.getBoundingClientRect().top;
-      if (Math.abs(dy) < 1) return;
-      item.animate(
-        [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
-        { duration: 180, easing: 'cubic-bezier(0.22, 0.9, 0.28, 1)' }
-      );
+    reorderListWithMotion(fileList, '.file-item', 'file', id, () => {
+      [fileRecords[idx], fileRecords[target]] = [fileRecords[target], fileRecords[idx]];
+      renderFileList();
     });
   }
 
@@ -4522,7 +4628,7 @@ if (fileBtn && fileModal && fileList) {
     mainView.hidden = view !== 'main';
     uploadView.hidden = view !== 'upload';
     pasteView.hidden = view !== 'paste';
-    fileTitle.textContent = view === 'upload' ? '上传文件' : view === 'paste' ? '粘贴 JSON' : '译名文件';
+    fileTitle.textContent = view === 'upload' ? '上传文件' : view === 'paste' ? '粘贴JSON' : '译名文件';
     requestAnimationFrame(() => {
       pasteCode?._codeScrollbarsUpdate?.();
       uploadCandidateScrollbar?.schedule();
@@ -5708,6 +5814,7 @@ function promptDownloadOptions() {
     }
     if (iconPlaceholder) iconPlaceholder.hidden = false;
     if (iconRemoveBtn) iconRemoveBtn.hidden = true;
+    if (iconPickBtn) iconPickBtn.textContent = '上传图片';
     if (iconInfo) iconInfo.textContent = ICON_INFO_DEFAULT;
   }
 
@@ -5739,7 +5846,8 @@ function promptDownloadOptions() {
       }
       if (iconPlaceholder) iconPlaceholder.hidden = true;
       if (iconRemoveBtn) iconRemoveBtn.hidden = false;
-      if (iconInfo) iconInfo.textContent = `${result.width}×${result.height} PNG`;
+      if (iconPickBtn) iconPickBtn.textContent = '重新上传';
+      if (iconInfo) iconInfo.textContent = `已设置：${result.width}×${result.height} PNG`;
       showToast('已设置资源包图标', 'success');
     };
     img.onerror = () => {
@@ -5958,8 +6066,10 @@ function promptDownloadOptions() {
       if (idx < 0) return;
       const target = idx + (actionBtn.dataset.ruleAction === 'up' ? -1 : 1);
       if (target < 0 || target >= rules.length) return;
-      [rules[idx], rules[target]] = [rules[target], rules[idx]];
-      renderRules();
+      reorderListWithMotion(ruleList, '.rule-item', 'ruleId', item.dataset.ruleId, () => {
+        [rules[idx], rules[target]] = [rules[target], rules[idx]];
+        renderRules();
+      });
       return;
     }
     const sw = e.target.closest('.rule-mode-switch');
@@ -6386,9 +6496,14 @@ fontBtn.addEventListener('click', () => {
 applyFont(fontMode, false, false);
 
 // ---------- 回到顶部 / 回到刚才位置 ----------
-const BACK_TOP_THRESHOLD = 240; // 滚动超过该距离才显示按钮
+const BACK_TOP_THRESHOLD = 240; // 滚动超过该距离才显示按钮 / 判定为滑动离开当前位置
 let backTopMode = 'top'; // 'top' 回到顶部 | 'back' 回到刚才位置
 let backTopSavedPos = 0;
+let backTopSavedAnchor = null; // 跳转前的视野锚点，用于精确还原原位置
+// 由「已选改动」跳转触发的回到刚才位置：跳到远处后仍保持该模式，直到用户滑动一段距离或点击按钮
+let backTopKeepBack = false;
+let backTopAnchorPos = null; // 进入「回到刚才位置」时的滚动位置，用于判断是否滑动过一段距离
+let backTopAwaitingJump = false; // 跳转尚未完成，暂不进行滑动重置判断
 
 function currentScrollPos() {
   return isNarrow()
@@ -6397,11 +6512,27 @@ function currentScrollPos() {
 }
 
 function setBackTopMode(mode) {
+  if (mode !== 'back') {
+    backTopKeepBack = false;
+    backTopAwaitingJump = false;
+    backTopAnchorPos = null;
+  }
   backTopMode = mode;
   backTopBtn.classList.toggle('is-back', mode === 'back');
   const label = mode === 'back' ? '回到刚才位置' : '回到顶部';
   backTopBtn.dataset.tip = label;
   backTopBtn.setAttribute('aria-label', label);
+}
+
+// 已选改动触发跳转前记录当前位置与视野锚点，并将按钮切换为「回到刚才位置」
+function rememberPositionForChangeJump() {
+  backTopSavedPos = currentScrollPos();
+  backTopSavedAnchor = captureAnchor();
+  backTopKeepBack = true;
+  backTopAwaitingJump = true;
+  backTopAnchorPos = null;
+  setBackTopMode('back');
+  backTopBtn.hidden = false;
 }
 
 function updateBackTopButton() {
@@ -6412,18 +6543,48 @@ function updateBackTopButton() {
   }
   const pos = currentScrollPos();
   if (backTopMode === 'back') {
-    // 回到顶部后用户再次滑动超过阈值：重置为「回到顶部」
-    if (pos > BACK_TOP_THRESHOLD) setBackTopMode('top');
-    backTopBtn.hidden = false;
-    return;
+    if (!backTopKeepBack) {
+      // 回到顶部后用户再次向下滑动超过阈值：重置为「回到顶部」
+      if (pos > BACK_TOP_THRESHOLD) setBackTopMode('top');
+      else { backTopBtn.hidden = false; return; }
+    } else if (!backTopAwaitingJump && !jumpInProgress && backTopAnchorPos != null
+      && Math.abs(pos - backTopAnchorPos) > BACK_TOP_THRESHOLD) {
+      // 跳转后用户自己滑动过一段距离：按钮还原为「回到顶部」
+      setBackTopMode('top');
+    } else {
+      backTopBtn.hidden = false;
+      return;
+    }
   }
   backTopBtn.hidden = pos <= BACK_TOP_THRESHOLD;
 }
 
 function resetBackTopState() {
   backTopSavedPos = 0;
+  backTopSavedAnchor = null;
   setBackTopMode('top');
   backTopBtn.hidden = true;
+}
+
+// 回到刚才位置：按记录的条目锚点挂载窗口并还原其相对视口的偏移，保证定位精确
+function restoreBackTopPosition(anchor, fallbackPos) {
+  const idx = anchor ? filteredEntries.findIndex(entry => entry.id === anchor.id) : -1;
+  if (idx < 0) { setScrollPos(fallbackPos); return; }
+  const token = ++scrollJumpToken;
+  jumpInProgress = true;
+  if (prefixDirty) rebuildPrefix();
+  const start = Math.max(0, idx - OVERSCAN_ABOVE);
+  mountWindow(start, Math.min(filteredEntries.length, start + WINDOW_SIZE));
+  const el = document.querySelector(`.entry[data-entry-id="${CSS.escape(anchor.id)}"]`);
+  if (!el) { jumpInProgress = false; setScrollPos(fallbackPos); return; }
+  const measure = () => {
+    const base = isNarrow()
+      ? document.getElementById('entries-section').getBoundingClientRect().top
+      : 0;
+    return el.getBoundingClientRect().top - base - anchor.offset;
+  };
+  scrollByPx(measure());
+  settleJumpPosition(token, measure);
 }
 
 backTopBtn.addEventListener('click', () => {
@@ -6431,15 +6592,20 @@ backTopBtn.addEventListener('click', () => {
     const pos = currentScrollPos();
     if (pos <= 0) return;
     backTopSavedPos = pos;
+    backTopSavedAnchor = null;
+    backTopKeepBack = false;
     setBackTopMode('back');
+    backTopAnchorPos = 0;
+    backTopAwaitingJump = false;
     backTopBtn.hidden = false;
     resetToTop();
     return;
   }
   const pos = backTopSavedPos;
+  const anchor = backTopSavedAnchor;
   setBackTopMode('top');
-  if (isNarrow()) document.getElementById('entries-section').scrollTop = pos;
-  else window.scrollTo(0, pos);
+  if (anchor) restoreBackTopPosition(anchor, pos);
+  else setScrollPos(pos);
   updateBackTopButton();
 });
 
