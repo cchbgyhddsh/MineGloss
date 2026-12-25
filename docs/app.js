@@ -2250,18 +2250,23 @@ function reorderListWithMotion(listEl, itemSelector, dataKey, movedId, applyReor
 // 通用内部滚动容器自制滚动条：覆盖在容器右侧，不占布局宽度
 // getRectEl 可选：定位基准元素（例如输入框横向偏移时会 transform，需改用未偏移的外层容器定位）
 // getClipEl 可选：裁剪容器，滚动条位置与长度会限制在其可见范围内，避免超出滚动区
-function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extraClass = '', getRectEl = getScrollEl, getClipEl = null) {
+// getLengthEl 可选：高度基准容器；设置后滚动条长度始终按该容器高度计算，不随裁剪露出的多少变化
+// appendToEl 可选：把滚动条挂载到指定滚动容器内部，使其随内容滚动并被容器自身裁剪，不超出目标元素范围
+function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extraClass = '', getRectEl = getScrollEl, getClipEl = null, getLengthEl = null, appendToEl = null) {
   const track = document.createElement('div');
-  track.className = 'list-scrollbar overlay-scrollbar' + (extraClass ? ' ' + extraClass : '');
+  track.className = 'list-scrollbar overlay-scrollbar'
+    + (extraClass ? ' ' + extraClass : '')
+    + (appendToEl ? ' overlay-scrollbar--in-container' : '');
   track.setAttribute('aria-hidden', 'true');
   track.style.zIndex = String(zIndex);
   const thumb = document.createElement('div');
   thumb.className = 'list-scrollbar-thumb';
   track.appendChild(thumb);
-  document.body.appendChild(track);
+  (appendToEl || document.body).appendChild(track);
 
   let drag = null;
   let rafId = 0;
+  let lastTrackH = 0;
 
   function update() {
     const el = getScrollEl();
@@ -2279,16 +2284,38 @@ function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extr
     el.classList.toggle('is-scrollable', total > view + 4);
     const maxScroll = Math.max(0, total - view);
     const visibleH = Math.max(0, bottomEdge - topEdge);
-    const trackH = Math.max(0, Math.min(view, visibleH) - 16);
+    const lengthEl = getLengthEl ? getLengthEl() : null;
+    // 长度基准模式：轨道长度只由内容视口与下载页高度决定，不随裁剪露出的高度改变
+    const trackH = lengthEl
+      ? Math.max(0, Math.min(view, lengthEl.clientHeight) - 16)
+      : Math.max(0, Math.min(view, visibleH) - 16);
     const visible = view > 0 && rightEdge > leftEdge && bottomEdge > topEdge
+      && (!lengthEl || visibleH >= 24)
       && bottomEdge > 0 && topEdge < window.innerHeight
       && rightEdge > 0 && leftEdge < window.innerWidth;
     if (!visible || total <= view + 4 || trackH < 40) {
+      lastTrackH = 0;
       track.classList.remove('active');
       return;
     }
-    track.style.top = topEdge + 'px';
-    track.style.right = (window.innerWidth - rightEdge) + 'px';
+    lastTrackH = trackH;
+    // 挂载在滚动容器内部时使用内容坐标，滚动条随内容滚动，位置始终贴合目标元素自身范围
+    if (appendToEl) {
+      const containerRect = appendToEl.getBoundingClientRect();
+      track.style.top = (rect.top - containerRect.top + appendToEl.scrollTop) + 'px';
+      track.style.left = (rect.right - containerRect.left + appendToEl.scrollLeft) + 'px';
+      track.style.right = 'auto';
+    } else {
+      // 固定在视口时若被裁剪，将整条滚动条平移限制在可见区域内
+      let topPos = topEdge;
+      if (lengthEl && clipRect) {
+        const minTop = clipRect.top;
+        const maxTop = Math.max(minTop, clipRect.bottom - trackH - 16);
+        topPos = Math.max(minTop, Math.min(rect.top, maxTop));
+      }
+      track.style.top = topPos + 'px';
+      track.style.right = (window.innerWidth - rightEdge) + 'px';
+    }
     track.classList.add('active');
     const thumbH = Math.min(trackH, Math.max(36, Math.round(trackH * view / total)));
     const maxTravel = Math.max(1, trackH - thumbH);
@@ -2306,7 +2333,7 @@ function createOverlayScrollbar(getScrollEl, scrollEls, contentEls, zIndex, extr
     const el = getScrollEl();
     if (!el) return;
     e.preventDefault();
-    const trackH = Math.max(0, el.clientHeight - 16);
+    const trackH = lastTrackH || Math.max(0, el.clientHeight - 16);
     const thumbH = thumb.offsetHeight || 36;
     drag = {
       el,
@@ -4562,10 +4589,14 @@ if (fileBtn && fileModal && fileList) {
     return candidate;
   }
 
+  let fileShakeTimer = 0;
   function shakeFileList() {
     fileList.classList.remove('denied');
     void fileList.offsetWidth; // 重启抖动动画
     fileList.classList.add('denied');
+    clearTimeout(fileShakeTimer);
+    // 动画结束后移除类名，避免弹窗关闭再打开时重新播放抖动
+    fileShakeTimer = setTimeout(() => fileList.classList.remove('denied'), 320);
   }
 
   function moveFileRecord(id, delta) {
@@ -4615,6 +4646,7 @@ if (fileBtn && fileModal && fileList) {
     const activeOthers = Object.entries(fileModes).some(([key, value]) => key !== id && value !== 'disabled');
     if (mode !== 'disabled' && !activeOthers) {
       shakeFileList();
+      showToast('至少保留一个未禁用的文件', 'info');
       return;
     }
     fileRecords.splice(idx, 1);
@@ -4670,8 +4702,9 @@ if (fileBtn && fileModal && fileList) {
     fileModalSnapshot = snapshotFileState();
     editingFileId = null;
     editingCandidateIdx = null;
-    // 每次打开文件页面都回到列表顶部，避免沿用上次的滚动位置
+    // 每次打开文件页面都回到列表顶部，避免沿用上次的滚动位置；同时清理残留的抖动类
     fileList.scrollTop = 0;
+    fileList.classList.remove('denied');
     if (!officialBedrockLoaded) {
       loadBedrockOfficialData().then(() => {
         if (!fileModal.hidden) renderFileList();
@@ -4723,6 +4756,7 @@ if (fileBtn && fileModal && fileList) {
         .filter(([key, value]) => key !== file && value !== 'disabled');
       if (activeFiles.length === 0 && fileModes[file] !== 'disabled') {
         shakeFileList();
+        showToast('至少保留一个未禁用的文件', 'info');
         return;
       }
     }
@@ -5513,9 +5547,107 @@ const downloadRuleScrollbar = downloadRuleListEl
     115,
     'overlay-scrollbar--rule-list',
     () => downloadRuleListEl,
-    () => downloadBodyEl
+    () => downloadBodyEl,
+    () => downloadBodyEl,
+    downloadBodyEl
   )
   : null;
+
+// 规则列表滚到边界后，把继续滚动的增量转交给下载弹窗内容区，
+// 避免浏览器滚动链锁定导致必须先停止再滑一次才能传导；
+// 传导过程按帧缓动到累计目标位置，避免滚轮增量较大时内容区直接瞬移到末端
+if (downloadRuleListEl && downloadBodyEl) {
+  let chainWheelTarget = null;
+  let chainWheelRaf = 0;
+  let chainWheelLast = downloadBodyEl.scrollTop;
+  const cancelChainWheel = () => {
+    if (chainWheelRaf) cancelAnimationFrame(chainWheelRaf);
+    chainWheelRaf = 0;
+    chainWheelTarget = null;
+  };
+  const stepChainWheel = () => {
+    chainWheelRaf = 0;
+    if (chainWheelTarget == null) return;
+    const current = downloadBodyEl.scrollTop;
+    const diff = chainWheelTarget - current;
+    if (Math.abs(diff) < 0.5) {
+      downloadBodyEl.scrollTop = chainWheelTarget;
+      chainWheelLast = downloadBodyEl.scrollTop;
+      cancelChainWheel();
+      return;
+    }
+    downloadBodyEl.scrollTop = current + diff * 0.26;
+    chainWheelLast = downloadBodyEl.scrollTop;
+    chainWheelRaf = requestAnimationFrame(stepChainWheel);
+  };
+  // 用户直接在下载内容区上滚动或操作时，放弃未完成的缓动目标
+  downloadBodyEl.addEventListener('wheel', (e) => {
+    if (!downloadRuleListEl.contains(e.target)) cancelChainWheel();
+  }, { passive: true });
+  downloadBodyEl.addEventListener('pointerdown', cancelChainWheel, true);
+
+  downloadRuleListEl.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.defaultPrevented) return;
+    if (!e.deltaY || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    const maxScroll = downloadRuleListEl.scrollHeight - downloadRuleListEl.clientHeight;
+    const dir = e.deltaY > 0 ? 1 : -1;
+    // 规则列表本身不可滚动时（宽屏下规则较少会完整显示）也视为已到边界，直接传导给下载内容区
+    const atEdge = maxScroll <= 1 || (dir > 0
+      ? downloadRuleListEl.scrollTop >= maxScroll - 0.5
+      : downloadRuleListEl.scrollTop <= 0.5);
+    if (!atEdge) return;
+    const outerMax = downloadBodyEl.scrollHeight - downloadBodyEl.clientHeight;
+    if (outerMax <= 0) return;
+    // 缓动目标或实际位置已到边界时不再继续累积，避免越界后回弹
+    const base = chainWheelTarget == null ? downloadBodyEl.scrollTop : chainWheelTarget;
+    const currentTarget = Math.max(0, Math.min(outerMax, base));
+    const atOuterEdge = dir > 0
+      ? currentTarget >= outerMax - 0.5
+      : currentTarget <= 0.5;
+    if (atOuterEdge) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? downloadBodyEl.clientHeight : 1;
+    e.preventDefault();
+    // 单次滚轮增量限制在较小步长内，避免不同浏览器/鼠标的 delta 量纲差异导致内容区一下滑到末端
+    const rawStep = e.deltaY * unit;
+    const step = Math.sign(rawStep) * Math.min(Math.abs(rawStep), 40);
+    // 实际滚动位置被外部改动（如拖动内容区滚动条）时，重新以当前位置为基准
+    if (chainWheelTarget == null && Math.abs(downloadBodyEl.scrollTop - chainWheelLast) > 2) {
+      chainWheelLast = downloadBodyEl.scrollTop;
+    }
+    chainWheelTarget = Math.max(0, Math.min(outerMax, base + step));
+    if (!chainWheelRaf) chainWheelRaf = requestAnimationFrame(stepChainWheel);
+  }, { passive: false });
+
+  let chainTouchY = null;
+  const isScrollbarTouch = (e) => e.target?.closest?.('.list-scrollbar');
+  downloadRuleListEl.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || isScrollbarTouch(e)) { chainTouchY = null; return; }
+    chainTouchY = e.touches[0].clientY;
+  }, { passive: true });
+  downloadRuleListEl.addEventListener('touchmove', (e) => {
+    if (chainTouchY == null || e.touches.length !== 1) return;
+    const y = e.touches[0].clientY;
+    const dy = chainTouchY - y;
+    chainTouchY = y;
+    if (!dy) return;
+    const maxScroll = downloadRuleListEl.scrollHeight - downloadRuleListEl.clientHeight;
+    const atEdge = maxScroll <= 1 || (dy > 0
+      ? downloadRuleListEl.scrollTop >= maxScroll - 0.5
+      : downloadRuleListEl.scrollTop <= 0.5);
+    if (!atEdge) return;
+    const outerMax = downloadBodyEl.scrollHeight - downloadBodyEl.clientHeight;
+    if (outerMax <= 0) return;
+    const outerCanScroll = dy > 0
+      ? downloadBodyEl.scrollTop < outerMax - 0.5
+      : downloadBodyEl.scrollTop > 0.5;
+    if (!outerCanScroll) return;
+    e.preventDefault();
+    downloadBodyEl.scrollTop += dy;
+  }, { passive: false });
+  const endChainTouch = () => { chainTouchY = null; };
+  downloadRuleListEl.addEventListener('touchend', endChainTouch, { passive: true });
+  downloadRuleListEl.addEventListener('touchcancel', endChainTouch, { passive: true });
+}
 const downloadLangMenuEl = document.getElementById('lang-menu');
 const downloadLangScrollbar = downloadLangMenuEl
   ? createOverlayScrollbar(() => downloadLangMenuEl, [downloadLangMenuEl], [downloadLangMenuEl], 118)
@@ -5800,6 +5932,17 @@ function promptDownloadOptions() {
   let packIconBytes = null;
   let iconPreviewUrl = '';
   let iconLoadToken = 0;
+  let ruleShakeTimer = 0;
+
+  function shakeRuleList() {
+    if (!ruleList) return;
+    ruleList.classList.remove('denied');
+    void ruleList.offsetWidth; // 重启抖动动画
+    ruleList.classList.add('denied');
+    clearTimeout(ruleShakeTimer);
+    // 动画结束后移除类名，避免弹窗关闭再打开时重新播放抖动
+    ruleShakeTimer = setTimeout(() => ruleList.classList.remove('denied'), 320);
+  }
 
   function resetIconState() {
     iconLoadToken++;
@@ -6031,13 +6174,12 @@ function promptDownloadOptions() {
     if (advancedSection) advancedSection.hidden = !open;
     modalCard?.classList.toggle('is-advanced', open);
     if (!open) setLangMenuOpen(false);
-    if (open) {
-      renderRules();
-      requestAnimationFrame(() => {
-        downloadBodyScrollbar?.schedule();
-        downloadRuleScrollbar?.schedule();
-      });
-    }
+    if (open) renderRules();
+    // 展开与折叠后都重新计算：折叠时隐藏规则滚动条，避免残留滑块把下载内容区撑出滚动条
+    requestAnimationFrame(() => {
+      downloadBodyScrollbar?.schedule();
+      downloadRuleScrollbar?.schedule();
+    });
   }
 
   function onAdvancedToggle() {
@@ -6087,6 +6229,13 @@ function promptDownloadOptions() {
       next = DOWNLOAD_RULE_MODES[Math.floor(pos * DOWNLOAD_RULE_MODES.length)];
     }
     if (next === current) return;
+    // 不允许把所有规则同时设为禁用，至少保留一条可用规则
+    if (next === 'disabled' && rules.every((rule, i) => i === idx
+      || (DOWNLOAD_RULE_MODES.includes(rule.rule) ? rule.rule : 'hidden') === 'disabled')) {
+      shakeRuleList();
+      showToast('无法将所有规则同时禁用', 'info');
+      return;
+    }
     rules[idx].rule = next;
     const label = DOWNLOAD_RULE_LABELS[next];
     sw.dataset.mode = next;
@@ -6102,6 +6251,8 @@ function promptDownloadOptions() {
   resetIconState();
   setEdition('java');
   setAdvanced(false);
+  ruleList?.classList.remove('denied');
+  clearTimeout(ruleShakeTimer);
   renderRules();
   if (langPicker) dropdownClosers.set(langPicker, () => setLangMenuOpen(false));
   overlay.hidden = false;
@@ -6113,6 +6264,8 @@ function promptDownloadOptions() {
   return new Promise(resolve => {
     function cleanup() {
       overlay.hidden = true;
+      clearTimeout(ruleShakeTimer);
+      ruleList?.classList.remove('denied');
       downloadBodyScrollbar?.schedule();
       downloadRuleScrollbar?.schedule();
       confirmBtn.removeEventListener('click', onConfirm);

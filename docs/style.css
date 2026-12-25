@@ -1215,6 +1215,14 @@ main {
   bottom: auto;
   height: 0;
 }
+/* 挂载在内部滚动容器里的覆盖式滚动条：随内容滚动并被容器裁剪 */
+.overlay-scrollbar--in-container {
+  position: absolute;
+}
+/* 未激活时完全不参与布局与滚动溢出计算，避免折叠高级选项后残留滑块撑出滚动条 */
+.overlay-scrollbar--in-container:not(.active) {
+  display: none;
+}
 /* 已选改动面板：滑块内移，避免紧贴外框边缘 */
 .overlay-scrollbar--changes .list-scrollbar-thumb {
   right: 8px;
@@ -2298,6 +2306,7 @@ html.keyboard-open .auto-panel {
 .download-head h3 { margin: 0; }
 /* 内容区：高度不够时在弹窗内部滚动，标题与底部按钮保持可见 */
 .download-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
@@ -2362,6 +2371,8 @@ html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
   min-height: 0;
   max-height: 11rem;
   margin-bottom: 0;
+  /* 禁止浏览器原生滚动链与手动传导叠加，边界传导统一由脚本接管，避免双倍滚动导致瞬移 */
+  overscroll-behavior: contain;
 }
 /* 语言名称：代码与名称左右并列共用一个输入框，中间以细竖线分隔，下拉按钮内嵌在框内右侧 */
 .download-lang-field {
