@@ -31,6 +31,7 @@
     })();
   </script>
   <link rel="stylesheet" href="./vendor/oreui/styles.css">
+  <link rel="stylesheet" href="./vendor/minecraft-formatting-code/mcfc.css">
   <link rel="stylesheet" href="./style.css">
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"
     onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/jszip@3.10.1/dist/jszip.min.js';s.defer=true;document.head.appendChild(s);"></script>
@@ -104,8 +105,8 @@
           </div>
           <input id="search-input" type="text" placeholder="搜索：键 英文原文 官方译名 社区译名">
           <span class="search-fade" aria-hidden="true"></span>
-          <div id="search-options" class="so" aria-label="搜索选项">
-            <button type="button" class="so-trigger" aria-haspopup="true" aria-expanded="false" aria-label="搜索选项" title="搜索选项">
+          <div id="search-options" class="so" aria-label="搜索设置">
+            <button type="button" class="so-trigger" aria-haspopup="true" aria-expanded="false" aria-label="搜索设置" title="搜索设置">
               <svg class="gear-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -229,6 +230,44 @@
       </div>
       <p id="auto-select-status" class="auto-status" hidden></p>
     </section>
+    <section id="format-panel" class="auto-panel format-panel px-box" aria-label="格式代码" hidden>
+      <div class="auto-panel-head format-panel-head">
+        <h3>格式代码</h3>
+        <button type="button" class="auto-panel-close" aria-label="关闭格式代码" data-no-tip><span class="x-mark" aria-hidden="true"></span></button>
+      </div>
+      <div class="format-preview">
+        <label class="auto-field format-preview-field">
+          <span>预览</span>
+          <span class="input-box px-box"><input id="format-preview-input" type="text" autocomplete="off" spellcheck="false" placeholder="输入含 § 格式代码的文本"></span>
+        </label>
+        <div class="format-preview-output-wrap">
+          <div id="format-preview-output" class="format-preview-output">
+            <div id="format-preview-text" class="format-preview-lines"></div>
+          </div>
+          <div id="format-vscroll" class="format-vscroll" aria-hidden="true">
+            <div id="format-vscroll-thumb" class="format-vscroll-thumb"></div>
+          </div>
+        </div>
+      </div>
+      <div class="format-scroll-wrap">
+        <div id="format-scroll" class="format-scroll">
+          <div id="format-grid" class="format-grid"></div>
+        </div>
+        <div id="format-hscroll" class="format-hscroll" aria-hidden="true">
+          <div id="format-hscroll-thumb" class="format-hscroll-thumb"></div>
+        </div>
+      </div>
+      <div class="format-foot">
+        <button type="button" id="format-edition-switch" class="file-mode-switch edition-switch" data-mode="java" data-no-tip aria-label="切换版本，当前：Java版">
+          <span class="file-mode-track" aria-hidden="true">
+            <span class="file-mode-label">Java版</span>
+            <span class="file-mode-label">基岩版</span>
+          </span>
+          <span class="file-mode-knob" aria-hidden="true">Java版</span>
+        </button>
+        <p class="format-subtitle">点击复制对应的§代码</p>
+      </div>
+    </section>
     <div id="auto-fabs" class="auto-fabs">
       <button type="button" id="back-top-btn" class="auto-fab px-box" title="回到顶部" aria-label="回到顶部" hidden>
         <svg class="icon-top" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -277,6 +316,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
           <path d="M7.5 12l3 3 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <button type="button" id="format-copy-btn" class="auto-fab px-box" title="格式代码" aria-label="格式代码">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M12 3a9 9 0 0 0 0 18h1.2a1.8 1.8 0 0 0 1.4-3 1.7 1.7 0 0 1 1.4-2.7h2A2.8 2.8 0 0 0 21 12.5 9 9 0 0 0 12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+          <circle cx="7.5" cy="11" r="1.2" fill="currentColor" />
+          <circle cx="10.5" cy="7.6" r="1.2" fill="currentColor" />
+          <circle cx="14.8" cy="8.2" r="1.2" fill="currentColor" />
         </svg>
       </button>
       <button type="button" id="auto-fabs-toggle" class="auto-fab auto-fab-toggle px-box" title="收起" aria-label="收起" aria-expanded="true">
@@ -520,7 +567,9 @@
     </div>
   </div>
   <script defer src="./vendor/oreui/oreui.js"></script>
+  <script defer src="./vendor/minecraft-formatting-code/mcfc.js"></script>
   <script defer src="./hyphenation-en.js"></script>
+  <script defer src="./selection-highlight.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

@@ -95,7 +95,7 @@ let refreshTimer = null;
 let currentQuery = '';
 // 搜索范围：键 / 英文原文 / 官方译名 / 社区译名，至少保留一个
 let searchScopes = new Set(['key', 'source', 'official', 'community']);
-// 搜索选项：前三项可自由组合，正则表达式启用时前三项全部禁用并忽略
+// 搜索设置：前三项可自由组合，正则表达式启用时前三项全部禁用并忽略
 const searchOptions = { caseSensitive: false, wholeWord: false, fuzzy: false, regex: false };
 let currentSearchRegex = null; // 当前查询编译出的匹配正则
 let currentSearchInvalid = false; // 正则表达式非法时为 true
@@ -133,6 +133,23 @@ function escapeHtml(s) {
   const str = String(s);
   if (!/[&<>"']/.test(str)) return str;
   return str.replace(/[&<>"']/g, c => HTML_ESCAPE_MAP[c]);
+}
+
+// JSON 字符串里的 \n 换行转义：在页面中显示为内联图标而非被折叠成空格，也不产生真正换行
+const NEWLINE_ICON_CHAR = '\u21B5';
+const NEWLINE_ICON_HTML = `<span class="nl-icon" aria-hidden="true">${NEWLINE_ICON_CHAR}</span>`;
+function trimEdgeNewlines(text) {
+  return String(text).replace(/^[\r\n]+|[\r\n]+$/g, '');
+}
+// 单行输入框统一的换行转换原则：粘贴/输入时 \n 表示为字面量，真正使用内容时还原为真实换行
+function escapeInputNewlines(text) {
+  return trimEdgeNewlines(text).replace(/\r\n|\r|\n/g, '\\n');
+}
+function unescapeInputNewlines(text) {
+  return trimEdgeNewlines(String(text).replace(/\\n/g, '\n'));
+}
+function escapeDisplayHtml(s) {
+  return escapeHtml(s).replace(/\r\n|\r|\n/g, NEWLINE_ICON_HTML);
 }
 
 // OreUI Checkbox 行为：OreUI 样式提供外观，这里补齐自定义元素的交互与无障碍状态
@@ -420,7 +437,7 @@ function hyphenateWord(word) {
   let cached = hyphenWordCache.get(word);
   if (cached !== undefined) return cached;
   let result = word;
-  if (hyphenator && word.length >= 5) {
+  if (hyphenator && word.length >= 2) {
     const parts = hyphenator.hyphenate(word);
     if (parts.length > 1) result = parts.join(HYPHEN_BREAK);
   }
@@ -434,7 +451,7 @@ function hyphenateHtml(html) {
   return html.split(/(<[^>]*>)/g).map(part => {
     if (!part || part[0] === '<' || part.includes(SOFT_HYPHEN)) return part;
     return part.split(/(&[#A-Za-z0-9]+;)/g).map(seg => (
-      seg && seg[0] !== '&' ? seg.replace(/[A-Za-z]{5,}/g, hyphenateWord) : seg
+      seg && seg[0] !== '&' ? seg.replace(/[A-Za-z]{2,}/g, hyphenateWord) : seg
     )).join('');
   }).join('');
 }
@@ -443,9 +460,14 @@ document.addEventListener('copy', e => {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || !e.clipboardData) return;
   const text = selection.toString();
-  if (!text.includes(SOFT_HYPHEN)) return;
+  const hasShy = text.includes(SOFT_HYPHEN);
+  const hasNlIcon = text.includes(NEWLINE_ICON_CHAR);
+  if (!hasShy && !hasNlIcon) return;
   e.preventDefault();
-  e.clipboardData.setData('text/plain', text.replace(/\u00AD/g, ''));
+  let out = hasShy ? text.replace(/\u00AD/g, '') : text;
+  // 换行图标还原为真正的换行符
+  if (hasNlIcon) out = out.replace(new RegExp(NEWLINE_ICON_CHAR, 'g'), '\n');
+  e.clipboardData.setData('text/plain', out);
 });
 
 // ---------- 右上角消息提示：替代原生 alert，像素风浮层，3 秒后自动退场 ----------
@@ -735,7 +757,7 @@ if (window.matchMedia('(hover: hover)').matches) {
   document.addEventListener('focusout', hideTip);
 }
 
-// 按搜索选项把查询编译为正则；正则表达式非法时返回 invalid 标记
+// 按搜索设置把查询编译为正则；正则表达式非法时返回 invalid 标记
 function buildSearchRegex(query) {
   // 正则模式忽略前三个被禁用的选项
   const flags = searchOptions.caseSensitive && !searchOptions.regex ? '' : 'i';
@@ -964,7 +986,7 @@ function findFuzzySpans(text, query) {
 }
 
 function spansToHighlightedHtml(text, spans) {
-  if (!spans.length) return escapeHtml(text);
+  if (!spans.length) return escapeDisplayHtml(text);
   spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let out = '';
   let last = 0;
@@ -972,22 +994,22 @@ function spansToHighlightedHtml(text, spans) {
     const s = Math.max(s0, last);
     const e = Math.max(e0, last);
     if (e <= s) continue;
-    out += escapeHtml(text.slice(last, s));
-    out += `<mark>${escapeHtml(text.slice(s, e))}</mark>`;
+    out += escapeDisplayHtml(text.slice(last, s));
+    out += `<mark>${escapeDisplayHtml(text.slice(s, e))}</mark>`;
     last = e;
   }
-  out += escapeHtml(text.slice(last));
+  out += escapeDisplayHtml(text.slice(last));
   return out;
 }
 
 function highlight(text, field) {
-  if (!currentQuery) return hyphenateHtml(escapeHtml(text));
+  if (!currentQuery) return hyphenateHtml(escapeDisplayHtml(text));
   // 不在搜索范围内的字段不做高亮，保持结果与筛选范围一致
-  if (field && !searchScopes.has(field)) return hyphenateHtml(escapeHtml(text));
+  if (field && !searchScopes.has(field)) return hyphenateHtml(escapeDisplayHtml(text));
   if (searchOptions.fuzzy && !searchOptions.regex) {
     return hyphenateHtml(spansToHighlightedHtml(text, findFuzzySpans(text, currentQuery)));
   }
-  if (currentSearchInvalid || !currentSearchRegex) return hyphenateHtml(escapeHtml(text));
+  if (currentSearchInvalid || !currentSearchRegex) return hyphenateHtml(escapeDisplayHtml(text));
   const re = new RegExp(currentSearchRegex.source, currentSearchRegex.flags + 'g');
   const spans = [];
   let m;
@@ -1035,6 +1057,8 @@ function diffMask(translation, official) {
 
 // 社区译名文本：差异高亮与搜索高亮可叠加，差异部分仅在卡片聚焦时显色（样式控制）
 function communityTextHtml(translation, official) {
+  translation = trimEdgeNewlines(translation);
+  official = official ? trimEdgeNewlines(official) : '';
   const diff = official ? diffMask(translation, official) : null;
   const mask = diff ? diff.mask : null;
   const seams = diff ? diff.seams : null;
@@ -1391,9 +1415,9 @@ function buildEntry(e) {
     .join('');
   li.innerHTML = `
     <div class="entry-left">
-      <div class="key">${fileBadge}${highlight(e.id, 'key')}</div>
-      <div class="source">${highlight(e.source, 'source')}</div>
-      <div class="official">${highlight(e.official, 'official')}</div>
+      <div class="key">${fileBadge}${highlight(trimEdgeNewlines(e.id), 'key')}</div>
+      <div class="source">${highlight(trimEdgeNewlines(e.source), 'source')}</div>
+      <div class="official">${highlight(trimEdgeNewlines(e.official), 'official')}</div>
     </div>
     <div class="entry-right">
       <div class="choices">${community.map(c => communityItemHtml(e.id, c, e.official, !!e.isNonOriginalKey)).join('')}</div>
@@ -1409,7 +1433,7 @@ function buildEntry(e) {
 function computeFilteredEntries() {
   let entries = allEntries.slice();
 
-  currentQuery = (document.getElementById('search-input').value || '').trim();
+  currentQuery = unescapeInputNewlines((document.getElementById('search-input').value || '').trim()).trim();
   currentSearchRegex = null;
   currentSearchInvalid = false;
   if (currentQuery) {
@@ -1737,8 +1761,8 @@ function renderChangesPanel() {
     li.className = 'change-item px-box';
     li.dataset.entryId = entry_id;
     li.innerHTML = `
-      <div class="change-source">${hyphenateHtml(escapeHtml(entry.source))}</div>
-      <div class="change-arrow">${hyphenateHtml(escapeHtml(entry.official))} → <strong>${hyphenateHtml(escapeHtml(translation))}</strong></div>
+      <div class="change-source">${hyphenateHtml(escapeDisplayHtml(trimEdgeNewlines(entry.source)))}</div>
+      <div class="change-arrow">${hyphenateHtml(escapeDisplayHtml(trimEdgeNewlines(entry.official)))} → <strong>${hyphenateHtml(escapeDisplayHtml(trimEdgeNewlines(translation)))}</strong></div>
     `;
     list.appendChild(li);
   }
@@ -2030,7 +2054,8 @@ function submitNewTranslation(entryLi, selectNew = false) {
   if (!entryLi) return;
   const entryId = entryLi.dataset.entryId;
   const input = entryLi.querySelector('.new-translation');
-  const val = input.value.trim();
+  // 输入框内的 \n 转义写法还原为真实换行字符，导出 JSON 时再转义为 \n
+  const val = unescapeInputNewlines(input.value.trim()).trim();
   if (!val) return;
 
   const entry = findEntry(entryId);
@@ -2500,7 +2525,40 @@ document.addEventListener('input', (e) => {
   else inputDrafts.delete(entryId);
 });
 
-// 输入框按 Enter 相当于点击确定（输入法组合中的 Enter 用于选词，不提交）
+// 所有单行输入框统一换行转换：多行粘贴时把换行转为可见的 \n 转义并忽略首尾换行，避免被浏览器替换成空格
+const SINGLE_LINE_INPUT_TYPES = new Set(['text', 'search', 'url', 'tel', 'email']);
+function isSingleLineTextInput(el) {
+  return el instanceof HTMLInputElement && SINGLE_LINE_INPUT_TYPES.has(el.type);
+}
+document.addEventListener('paste', (e) => {
+  const input = e.target;
+  if (!isSingleLineTextInput(input) || !e.clipboardData) return;
+  const text = e.clipboardData.getData('text/plain');
+  if (!text || !/[\r\n]/.test(text)) return;
+  e.preventDefault();
+  const escaped = escapeInputNewlines(text);
+  if (!escaped) return;
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? start;
+  input.setRangeText(escaped, start, end, 'end');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+// 所有单行输入框统一支持 Shift+Enter 输入换行转义 \n（不触发提交、确认或搜索等默认 Enter 行为）
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  const input = e.target;
+  if (!isSingleLineTextInput(input)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? start;
+  input.setRangeText('\\n', start, end, 'end');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}, true);
+
+// 新译名输入框按 Enter 相当于点击确定（输入法组合中的 Enter 用于选词，不提交）
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if (e.isComposing || e.keyCode === 229) return;
@@ -2614,7 +2672,7 @@ function setupDropdown(root) {
   return root;
 }
 
-// 搜索选项齿轮菜单：前三项自由开关，正则表达式启用时禁用前三项
+// 搜索设置齿轮菜单：前三项自由开关，正则表达式启用时禁用前三项
 function setupSearchOptions(root) {
   const trigger = root.querySelector('.so-trigger');
   const menu = root.querySelector('.so-menu');
@@ -2798,8 +2856,8 @@ function promptSubmitConfirm(pending) {
     const li = document.createElement('li');
     li.className = 'change-item submit-preview-item px-box';
     li.innerHTML = `
-      <div class="change-source">${hyphenateHtml(escapeHtml(source))}</div>
-      <div class="change-arrow">${hyphenateHtml(escapeHtml(official))} → ${translations.map(t => `<strong>${hyphenateHtml(escapeHtml(t))}</strong>`).join(' / ')}</div>
+      <div class="change-source">${hyphenateHtml(escapeDisplayHtml(trimEdgeNewlines(source)))}</div>
+      <div class="change-arrow">${hyphenateHtml(escapeDisplayHtml(trimEdgeNewlines(official)))} → ${translations.map(t => `<strong>${hyphenateHtml(escapeDisplayHtml(trimEdgeNewlines(t)))}</strong>`).join(' / ')}</div>
     `;
     list.appendChild(li);
   }
@@ -4382,6 +4440,15 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     textarea.dispatchEvent(new CustomEvent('code-editor-submit', { bubbles: true }));
+  } else if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    // JSON 字符串内需要换行时写入 \n 转义序列，而不是产生真正的换行
+    const editor = textarea.closest('.code-editor');
+    if ((editor?.dataset.language || 'json') === 'json') {
+      e.preventDefault();
+      recordCodeEditorUndo(editor);
+      textarea.setRangeText('\\n', textarea.selectionStart, textarea.selectionEnd, 'end');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
   } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
@@ -4415,6 +4482,548 @@ async function copyCodeEditorText(text) {
   temp.remove();
   if (!ok) throw new Error('复制失败');
 }
+
+// ---------- 格式代码参考与复制 ----------
+const FORMAT_BASIC_COLORS = [
+  { code: '0', en: 'Black', name: '黑色', hex: '#000000' },
+  { code: '1', en: 'Dark Blue', name: '深蓝色', hex: '#0000AA' },
+  { code: '2', en: 'Dark Green', name: '深绿色', hex: '#00AA00' },
+  { code: '3', en: 'Dark Aqua', name: '暗水蓝色', hex: '#00AAAA' },
+  { code: '4', en: 'Dark Red', name: '深红色', hex: '#AA0000' },
+  { code: '5', en: 'Dark Purple', name: '深紫色', hex: '#AA00AA' },
+  { code: '6', en: 'Gold', name: '金色', hex: '#FFAA00' },
+  { code: '7', en: 'Gray', name: '灰色', hex: '#AAAAAA' },
+  { code: '8', en: 'Dark Gray', name: '深灰色', hex: '#555555' },
+  { code: '9', en: 'Blue', name: '蓝色', hex: '#5555FF' },
+  { code: 'a', en: 'Green', name: '绿色', hex: '#55FF55' },
+  { code: 'b', en: 'Aqua', name: '水蓝色', hex: '#55FFFF' },
+  { code: 'c', en: 'Red', name: '红色', hex: '#FF5555' },
+  { code: 'd', en: 'Light Purple', name: '淡紫色', hex: '#FF55FF' },
+  { code: 'e', en: 'Yellow', name: '黄色', hex: '#FFFF55' },
+  { code: 'f', en: 'White', name: '白色', hex: '#FFFFFF' }
+];
+// 基岩版额外颜色：Minecoin金、材质色与组队色
+const FORMAT_BEDROCK_EXTRA_COLORS = [
+  { code: 'g', en: 'Minecoin Gold', name: 'Minecoin金色', hex: '#DDD605' },
+  { code: 'h', en: 'Quartz', name: '石英色', hex: '#D9CCB8' },
+  { code: 'i', en: 'Iron', name: '铁锭色', hex: '#A9B4B7' },
+  { code: 'j', en: 'Netherite', name: '下界合金色', hex: '#8F727D' },
+  { code: 'm', en: 'Redstone', name: '红石色', hex: '#EE222C' },
+  { code: 'n', en: 'Copper', name: '铜锭色', hex: '#C87363' },
+  { code: 'p', en: 'Gold', name: '金锭色', hex: '#FFBF1E' },
+  { code: 'q', en: 'Emerald', name: '绿宝石色', hex: '#13A045' },
+  { code: 's', en: 'Diamond', name: '钻石色', hex: '#5FECFF' },
+  { code: 't', en: 'Lapis', name: '青金石色', hex: '#577BFF' },
+  { code: 'u', en: 'Amethyst', name: '紫水晶色', hex: '#B66CDD' },
+  { code: 'v', en: 'Resin', name: '树脂色', hex: '#FF6A00' },
+  { code: 'w', en: 'Party Blue', name: '组队蓝色', hex: '#8CB3FF' }
+];
+const FORMAT_STYLES = [
+  { code: 'l', en: 'Bold', name: '粗体', cls: 'l' },
+  { code: 'o', en: 'Italic', name: '斜体', cls: 'o' },
+  { code: 'n', en: 'Underline', name: '下划线', cls: 'n' },
+  { code: 'm', en: 'Strikethrough', name: '删除线', cls: 'm' },
+  { code: 'k', en: 'Obfuscated', name: '随机字符', cls: 'k' },
+  { code: 'r', en: 'Reset', name: '重置', cls: 'r' }
+];
+// 基岩版中 §m、§n 已被红石色 / 铜锭色占用，不支持删除线与下划线
+const FORMAT_BEDROCK_STYLES = FORMAT_STYLES.filter(s => s.code === 'k' || s.code === 'l' || s.code === 'o' || s.code === 'r');
+
+function formatSwatchTextColor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111111' : '#FFFFFF';
+}
+
+function formatColorCardHtml(color) {
+  const copyCode = `§${color.code}`;
+  return `<button type="button" class="fmt-card fmt-color-card" data-no-tip data-copy="${escapeHtml(copyCode)}" aria-label="复制 ${escapeHtml(copyCode)} ${escapeHtml(color.en)} ${escapeHtml(color.name)}" style="--swatch:${color.hex};--swatch-fg:${formatSwatchTextColor(color.hex)}">`
+    + `<span class="fmt-swatch"><span class="fmt-swatch-code">${escapeHtml(copyCode)}</span><span class="fmt-swatch-hex">${color.hex}</span><span class="fmt-swatch-en">${escapeHtml(color.en)}</span></span>`
+    + `<span class="fmt-card-name">${escapeHtml(color.name)}</span>`
+    + '</button>';
+}
+
+function formatStyleCardHtml(style) {
+  const copyCode = `§${style.code}`;
+  // §k 随机字符：复用 mcfc 渲染器的 randomChar 乱码模拟
+  const previewHtml = style.cls === 'k'
+    ? '<span class="fmt-preview fmt-preview-k" aria-hidden="true"><span class="randomChar charWidth3" data-char="A"><span>A</span></span><span class="randomChar charWidth3" data-char="a"><span>a</span></span></span>'
+    : `<span class="fmt-preview fmt-preview-${style.cls}">Aa</span>`;
+  return `<button type="button" class="fmt-card fmt-style-card" data-no-tip data-copy="${escapeHtml(copyCode)}" aria-label="复制 ${escapeHtml(copyCode)} ${escapeHtml(style.en)} ${escapeHtml(style.name)}">`
+    + `<span class="fmt-style-preview"><span class="fmt-swatch-code">${escapeHtml(copyCode)}</span>${previewHtml}<span class="fmt-swatch-en">${escapeHtml(style.en)}</span></span>`
+    + `<span class="fmt-card-name">${escapeHtml(style.name)}</span>`
+    + '</button>';
+}
+
+let formatPanelController = null;
+(function setupFormatPanel() {
+  const trigger = document.getElementById('format-copy-btn');
+  const panel = document.getElementById('format-panel');
+  if (!trigger || !panel) return;
+  const switchBtn = document.getElementById('format-edition-switch');
+  const gridEl = document.getElementById('format-grid');
+  const previewInput = document.getElementById('format-preview-input');
+  const previewEl = document.getElementById('format-preview-text');
+  const previewOut = document.getElementById('format-preview-output');
+  const vTrack = document.getElementById('format-vscroll');
+  const vThumb = document.getElementById('format-vscroll-thumb');
+  const scrollEl = document.getElementById('format-scroll');
+  const hTrack = document.getElementById('format-hscroll');
+  const hThumb = document.getElementById('format-hscroll-thumb');
+  let edition = 'java';
+  let hRaf = 0;
+  let hDrag = null;
+  let vRaf = 0;
+  let vDrag = null;
+  let caretEl = null;
+  let caretRaf = 0;
+
+  const editionLabel = value => (value === 'bedrock' ? '基岩版' : 'Java版');
+
+  function updateFormatHScroll() {
+    if (!scrollEl || !hTrack || !hThumb) return;
+    const view = scrollEl.clientWidth;
+    const total = scrollEl.scrollWidth;
+    const maxScroll = Math.max(0, total - view);
+    const scrollable = maxScroll > 1 && view > 40;
+    hTrack.classList.toggle('active', scrollable);
+    if (!scrollable) return;
+    const trackW = Math.max(0, view - 4);
+    const thumbW = Math.max(32, Math.round(trackW * view / total));
+    const maxTravel = Math.max(1, trackW - thumbW);
+    const left = 2 + (maxScroll > 0 ? (scrollEl.scrollLeft / maxScroll) * maxTravel : 0);
+    hThumb.style.width = thumbW + 'px';
+    hThumb.style.transform = `translateX(${left}px)`;
+  }
+
+  function scheduleFormatHScroll() {
+    if (hRaf) return;
+    hRaf = requestAnimationFrame(() => {
+      hRaf = 0;
+      updateFormatHScroll();
+    });
+  }
+
+  function updateFormatVScroll() {
+    if (!previewOut || !vTrack || !vThumb) return;
+    const view = previewOut.clientHeight;
+    const total = previewOut.scrollHeight;
+    const maxScroll = Math.max(0, total - view);
+    const scrollable = maxScroll > 1 && view > 20;
+    vTrack.classList.toggle('active', scrollable);
+    if (!scrollable) return;
+    const trackH = Math.max(0, vTrack.clientHeight);
+    const thumbH = Math.max(24, Math.round(trackH * view / total));
+    const maxTravel = Math.max(1, trackH - thumbH);
+    const top = maxScroll > 0 ? (previewOut.scrollTop / maxScroll) * maxTravel : 0;
+    vThumb.style.height = thumbH + 'px';
+    vThumb.style.transform = `translateY(${top}px)`;
+  }
+
+  function scheduleFormatVScroll() {
+    if (vRaf) return;
+    vRaf = requestAnimationFrame(() => {
+      vRaf = 0;
+      updateFormatVScroll();
+    });
+  }
+
+  // 点击预览文字后，让输入框内容横向滚动：光标保持在左侧约 10 个字符处，
+  // 若滚到文本末尾仍不足则停在最大滚动位置
+  function scrollInputCaretIntoView(input, pos) {
+    const cs = getComputedStyle(input);
+    const startChar = Math.max(0, pos - 10);
+    const prefix = input.value.slice(0, startChar);
+    let prefixWidth = 0;
+    if (prefix) {
+      const mirror = document.createElement('span');
+      mirror.style.cssText = 'position:fixed;left:-9999px;top:-9999px;visibility:hidden;white-space:pre;pointer-events:none;';
+      mirror.style.fontFamily = cs.fontFamily;
+      mirror.style.fontSize = cs.fontSize;
+      mirror.style.fontWeight = cs.fontWeight;
+      mirror.style.fontStyle = cs.fontStyle;
+      mirror.style.letterSpacing = cs.letterSpacing;
+      mirror.style.wordSpacing = cs.wordSpacing;
+      mirror.textContent = prefix;
+      document.documentElement.appendChild(mirror);
+      prefixWidth = mirror.getBoundingClientRect().width;
+      mirror.remove();
+    }
+    const maxScroll = Math.max(0, input.scrollWidth - input.clientWidth);
+    input.scrollLeft = Math.max(0, Math.min(prefixWidth, maxScroll));
+  }
+
+  // 解析预览文本中的换行转义：\n 换行、\\ 还原为单个反斜杠，其余转义原样保留；
+  // 同时记录每行每个字符对应的原始输入下标，用于点击预览定位输入框光标
+  function buildPreviewLines(raw) {
+    const lines = [];
+    let text = '';
+    let rawIndices = [];
+    const pushLine = (breakStart, breakLen) => {
+      // 过滤会被 mcfc 渲染器当作格式代码消耗掉的 §x 组合，仅保留实际显示字符与原始下标
+      let shownText = '';
+      const shownIndices = [];
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === '§' && i + 1 < text.length) {
+          i++;
+          continue;
+        }
+        shownText += text[i];
+        shownIndices.push(rawIndices[i]);
+      }
+      lines.push({ text: shownText, parseText: text, rawIndices: shownIndices, breakStart, breakLen });
+      text = '';
+      rawIndices = [];
+    };
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (ch === '\\' && i + 1 < raw.length) {
+        const next = raw[i + 1];
+        if (next === 'n') {
+          pushLine(i, 2);
+          i++;
+          continue;
+        }
+        if (next === '\\') {
+          text += '\\';
+          rawIndices.push(i);
+          i++;
+          continue;
+        }
+        text += ch;
+        rawIndices.push(i);
+        continue;
+      }
+      if (ch === '\r' || ch === '\n') {
+        let len = 1;
+        if (ch === '\r' && raw[i + 1] === '\n') {
+          i++;
+          len = 2;
+        }
+        pushLine(i - (len - 1), len);
+        continue;
+      }
+      text += ch;
+      rawIndices.push(i);
+    }
+    pushLine(raw.length, 0);
+    return lines;
+  }
+
+  function renderPreview() {
+    if (!previewEl) return;
+    if (typeof setMcfcEdition === 'function') setMcfcEdition(edition);
+    const raw = previewInput ? previewInput.value : '';
+    const lines = buildPreviewLines(raw);
+    previewEl.textContent = '';
+    for (const line of lines) {
+      const lineEl = document.createElement('span');
+      lineEl.className = 'mcfc format-preview-line';
+      lineEl.dataset.rawText = line.parseText;
+      lineEl.textContent = line.parseText;
+      lineEl._previewLine = line;
+      previewEl.appendChild(lineEl);
+    }
+    if (typeof renderAllMinecraftText === 'function') renderAllMinecraftText();
+    scheduleFormatVScroll();
+    schedulePreviewCaret();
+  }
+
+  function ensurePreviewCaret() {
+    if (!previewEl) return null;
+    if (!caretEl) {
+      caretEl = document.createElement('span');
+      caretEl.className = 'format-preview-caret';
+      caretEl.setAttribute('aria-hidden', 'true');
+    }
+    if (caretEl.parentElement !== previewEl) previewEl.appendChild(caretEl);
+    return caretEl;
+  }
+
+  // 在预览区域同步显示输入框光标位置
+  function updatePreviewCaret() {
+    if (!previewInput || !previewEl) return;
+    const focused = document.activeElement === previewInput;
+    const start = previewInput.selectionStart;
+    const end = previewInput.selectionEnd;
+    if (!focused || start == null || start !== end) {
+      if (caretEl) caretEl.style.display = 'none';
+      return;
+    }
+    const lineEls = previewEl.querySelectorAll('.format-preview-line');
+    if (!lineEls.length) {
+      if (caretEl) caretEl.style.display = 'none';
+      return;
+    }
+    let lineEl = lineEls[lineEls.length - 1];
+    for (let i = 0; i < lineEls.length; i++) {
+      const meta = lineEls[i]._previewLine;
+      if (meta && meta.breakLen > 0 && start < meta.breakStart + meta.breakLen) {
+        lineEl = lineEls[i];
+        break;
+      }
+    }
+    const meta = lineEl._previewLine;
+    if (!meta) {
+      if (caretEl) caretEl.style.display = 'none';
+      return;
+    }
+    let offset = meta.rawIndices.length;
+    for (let i = 0; i < meta.rawIndices.length; i++) {
+      if (meta.rawIndices[i] >= start) {
+        offset = i;
+        break;
+      }
+    }
+    const container = lineEl.firstElementChild;
+    const chars = container ? container.children : [];
+    const previewRect = previewEl.getBoundingClientRect();
+    const lineRect = lineEl.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(lineEl).lineHeight) || 23;
+    let x = 0;
+    let y = 0;
+    if (offset < chars.length) {
+      const r = chars[offset].getBoundingClientRect();
+      x = r.left - previewRect.left;
+      y = r.top - previewRect.top + (r.height - lh) / 2;
+    } else if (chars.length > 0) {
+      const r = chars[chars.length - 1].getBoundingClientRect();
+      x = r.right - previewRect.left;
+      y = r.top - previewRect.top + (r.height - lh) / 2;
+    } else {
+      // 空行：光标位于该行行首
+      x = 0;
+      y = lineRect.top - previewRect.top;
+    }
+    // 光标超出预览框可视范围时自动滚动到可见位置
+    if (previewOut) {
+      const visibleTop = previewOut.scrollTop;
+      const visibleBottom = visibleTop + previewOut.clientHeight;
+      if (y < visibleTop) previewOut.scrollTop = Math.max(0, y);
+      else if (y + lh > visibleBottom) previewOut.scrollTop = y + lh - previewOut.clientHeight;
+    }
+    const caret = ensurePreviewCaret();
+    if (!caret) return;
+    caret.style.display = 'block';
+    caret.style.transform = `translate(${x}px, ${y}px)`;
+    caret.style.height = lh + 'px';
+  }
+
+  function schedulePreviewCaret() {
+    if (caretRaf) return;
+    caretRaf = requestAnimationFrame(() => {
+      caretRaf = 0;
+      updatePreviewCaret();
+    });
+  }
+
+  // 点击预览文字时，把输入框光标移到对应的原始输入位置
+  function handlePreviewClick(e) {
+    if (!previewInput || !previewEl) return;
+    const lineEls = previewEl.querySelectorAll('.format-preview-line');
+    if (!lineEls.length) return;
+    let lineIdx = -1;
+    let target = e.target instanceof Element ? e.target : null;
+    const clickedLine = target ? target.closest('.format-preview-line') : null;
+    if (clickedLine) lineIdx = Array.prototype.indexOf.call(previewEl.children, clickedLine);
+    if (lineIdx < 0) lineIdx = lineEls.length - 1;
+    const lineEl = lineEls[lineIdx];
+    const meta = lineEl && lineEl._previewLine;
+    if (!meta) return;
+    e.preventDefault();
+    let offset = 0;
+    const container = lineEl.firstElementChild;
+    if (container) {
+      const chars = container.children;
+      let charEl = target;
+      while (charEl && charEl.parentElement !== container) charEl = charEl.parentElement;
+      if (charEl && charEl.parentElement === container) {
+        const idx = Array.prototype.indexOf.call(chars, charEl);
+        const rect = charEl.getBoundingClientRect();
+        offset = idx + (e.clientX > rect.left + rect.width / 2 ? 1 : 0);
+      } else {
+        // 点击行尾空白区域：定位到该行末尾
+        offset = chars.length;
+      }
+    }
+    offset = Math.max(0, Math.min(offset, meta.text.length));
+    const rawIndex = offset < meta.text.length ? meta.rawIndices[offset] : meta.breakStart;
+    const pos = Math.max(0, Math.min(rawIndex, previewInput.value.length));
+    previewInput.focus({ preventScroll: true });
+    previewInput.setSelectionRange(pos, pos);
+    scrollInputCaretIntoView(previewInput, pos);
+    schedulePreviewCaret();
+    requestAnimationFrame(() => scrollInputCaretIntoView(previewInput, pos));
+  }
+
+  function render() {
+    const basicColors = FORMAT_BASIC_COLORS.map(c => (
+      edition === 'bedrock' && c.code === '9' ? { ...c, hex: '#447FFF' } : c
+    ));
+    const colors = edition === 'bedrock' ? basicColors.concat(FORMAT_BEDROCK_EXTRA_COLORS) : basicColors;
+    const styles = edition === 'bedrock' ? FORMAT_BEDROCK_STYLES : FORMAT_STYLES;
+    // 格式代码卡片置于颜色卡片开头，二者统一为同一卡片结构并横向排列
+    gridEl.innerHTML = styles.map(formatStyleCardHtml).join('') + colors.map(formatColorCardHtml).join('');
+    if (scrollEl) scrollEl.scrollLeft = 0;
+    if (switchBtn) {
+      switchBtn.dataset.mode = edition;
+      const knob = switchBtn.querySelector('.file-mode-knob');
+      if (knob) knob.textContent = editionLabel(edition);
+      switchBtn.setAttribute('aria-label', `切换版本，当前：${editionLabel(edition)}`);
+    }
+    renderPreview();
+    scheduleFormatHScroll();
+  }
+
+  trigger.addEventListener('click', () => toggleAutoPanel('format'));
+  previewInput?.addEventListener('input', renderPreview);
+  ['click', 'keyup', 'select', 'focus', 'blur'].forEach((ev) => {
+    previewInput?.addEventListener(ev, schedulePreviewCaret);
+  });
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement === previewInput) schedulePreviewCaret();
+  });
+  previewOut?.addEventListener('click', handlePreviewClick);
+  if (previewOut) {
+    previewOut.addEventListener('scroll', scheduleFormatVScroll, { passive: true });
+    if (vThumb && vTrack) {
+      vThumb.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const maxScroll = Math.max(0, previewOut.scrollHeight - previewOut.clientHeight);
+        if (!maxScroll) return;
+        const trackH = Math.max(0, vTrack.clientHeight);
+        const thumbH = vThumb.offsetHeight || 24;
+        vDrag = {
+          startY: e.clientY,
+          startScroll: previewOut.scrollTop,
+          maxTravel: Math.max(1, trackH - thumbH),
+          maxScroll
+        };
+        vThumb.setPointerCapture(e.pointerId);
+      });
+      vThumb.addEventListener('pointermove', (e) => {
+        if (!vDrag) return;
+        const dy = e.clientY - vDrag.startY;
+        previewOut.scrollTop = vDrag.startScroll + (dy / vDrag.maxTravel) * vDrag.maxScroll;
+      });
+      const endVDrag = () => { vDrag = null; };
+      vThumb.addEventListener('pointerup', endVDrag);
+      vThumb.addEventListener('pointercancel', endVDrag);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      const roV = new ResizeObserver(scheduleFormatVScroll);
+      roV.observe(previewOut);
+      roV.observe(previewEl);
+    }
+    window.addEventListener('resize', scheduleFormatVScroll);
+  }
+  if (scrollEl) {
+    scrollEl.addEventListener('scroll', scheduleFormatHScroll, { passive: true });
+    // 鼠标滚轮直接横向滚动卡片行（触控板横向手势同样支持）
+    scrollEl.addEventListener('wheel', (e) => {
+      if (e.ctrlKey) return;
+      const maxScroll = scrollEl.scrollWidth - scrollEl.clientWidth;
+      if (maxScroll <= 1) return;
+      const unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? scrollEl.clientWidth : 1);
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!delta) return;
+      e.preventDefault();
+      scrollEl.scrollLeft = Math.max(0, Math.min(maxScroll, scrollEl.scrollLeft + delta * unit));
+    }, { passive: false });
+    if (hThumb && hTrack) {
+      hThumb.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const maxScroll = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
+        if (!maxScroll) return;
+        const trackW = Math.max(0, scrollEl.clientWidth - 4);
+        const thumbW = hThumb.offsetWidth || 32;
+        hDrag = {
+          startX: e.clientX,
+          startScroll: scrollEl.scrollLeft,
+          maxTravel: Math.max(1, trackW - thumbW),
+          maxScroll
+        };
+        hThumb.setPointerCapture(e.pointerId);
+      });
+      hThumb.addEventListener('pointermove', (e) => {
+        if (!hDrag) return;
+        const dx = e.clientX - hDrag.startX;
+        scrollEl.scrollLeft = hDrag.startScroll + (dx / hDrag.maxTravel) * hDrag.maxScroll;
+      });
+      const endDrag = () => { hDrag = null; };
+      hThumb.addEventListener('pointerup', endDrag);
+      hThumb.addEventListener('pointercancel', endDrag);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(scheduleFormatHScroll);
+      ro.observe(scrollEl);
+      ro.observe(gridEl);
+    }
+    window.addEventListener('resize', scheduleFormatHScroll);
+  }
+  // 仅在按下卡片时输入框正处于聚焦状态，才记录插入目标；避免未选中输入框时误插入
+  let pendingInsertInput = null;
+  const captureCardInput = () => {
+    const active = document.activeElement;
+    return isSingleLineTextInput(active) ? active : null;
+  };
+  // 点击卡片时不抢走输入框焦点，保证光标/选区仍保留在原输入框
+  panel.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest?.('.fmt-card')) return;
+    e.preventDefault();
+    pendingInsertInput = captureCardInput();
+  });
+  panel.addEventListener('mousedown', (e) => {
+    if (!e.target.closest?.('.fmt-card')) return;
+    e.preventDefault();
+    pendingInsertInput = captureCardInput();
+  });
+
+  function insertCodeAtFocusedInput(code) {
+    const active = document.activeElement;
+    const target = isSingleLineTextInput(active) ? active : pendingInsertInput;
+    pendingInsertInput = null;
+    // 仅当输入框当前仍聚焦（或按下卡片瞬间正聚焦）时才插入
+    if (!target || !target.isConnected || target.disabled || target.readOnly) return false;
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? start;
+    if (active !== target) target.focus({ preventScroll: true });
+    target.setRangeText(code, start, end, 'end');
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+
+  panel.addEventListener('click', (e) => {
+    const card = e.target.closest?.('.fmt-card');
+    if (!card || !panel.contains(card)) return;
+    const code = card.dataset.copy;
+    if (!code) return;
+    const inserted = insertCodeAtFocusedInput(code);
+    pendingInsertInput = null;
+    copyCodeEditorText(code)
+      .then(() => showToast(inserted ? `已复制并插入 ${code}` : `已复制 ${code}`, 'success'))
+      .catch(() => showToast('复制失败', 'error'));
+  });
+  switchBtn?.addEventListener('click', (e) => {
+    let next = edition;
+    if (!e.detail) {
+      // 键盘触发的 click 没有坐标，直接切换版本
+      next = edition === 'java' ? 'bedrock' : 'java';
+    } else {
+      const rect = switchBtn.getBoundingClientRect();
+      const pos = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / rect.width));
+      next = pos < 0.5 ? 'java' : 'bedrock';
+    }
+    if (next !== edition) {
+      edition = next;
+      render();
+    }
+  });
+  render();
+  formatPanelController = { render };
+})();
 
 // 工具栏通用动作：清空 / 复制 / 派发整理格式事件
 document.addEventListener('click', (e) => {
@@ -5739,6 +6348,11 @@ function buildDownloadLanguageMap(selectionKeys, rules) {
       }
     }
   }
+  // 忽略所有出现在译名开头/结尾的换行符
+  for (const key in map) {
+    const value = map[key];
+    if (typeof value === 'string') map[key] = trimEdgeNewlines(value);
+  }
   return map;
 }
 
@@ -6297,7 +6911,7 @@ function promptDownloadOptions() {
         nameInput.focus();
         return;
       }
-      const description = descInput.value.trim();
+      const description = unescapeInputNewlines(descInput.value.trim()).trim();
       const languageCode = langCodeInput ? langCodeInput.value.trim() : DOWNLOAD_LANGUAGE_DEFAULT.code;
       const languageName = langNameInput ? langNameInput.value.trim() : '';
       if (!languageCode) {
@@ -6555,6 +7169,8 @@ document.getElementById('download-btn').addEventListener('click', async () => {
 // ---------- 右下角自动化工具：批量替换 / 批量选取 ----------
 const autoReplacePanel = document.getElementById('auto-replace-panel');
 const autoSelectPanel = document.getElementById('auto-select-panel');
+const formatPanel = document.getElementById('format-panel');
+const formatCopyBtn = document.getElementById('format-copy-btn');
 const autoFabs = document.getElementById('auto-fabs');
 const autoReplaceBtn = document.getElementById('auto-replace-btn');
 const autoSelectBtn = document.getElementById('auto-select-btn');
@@ -6795,20 +7411,24 @@ panelSwitchBtn.addEventListener('click', () => {
 
 updatePanelSwitchState();
 
-// 两个悬浮窗互斥：同一时间只展开一个
+// 右下角悬浮窗互斥：批量替换 / 批量选取 / §格式复制同一时间只展开一个
 function toggleAutoPanel(name) {
   const wasReplace = !autoReplacePanel.hidden;
   const wasSelect = !autoSelectPanel.hidden;
   const showReplace = name === 'replace' && autoReplacePanel.hidden;
   const showSelect = name === 'select' && autoSelectPanel.hidden;
+  const showFormat = !!formatPanel && name === 'format' && formatPanel.hidden;
   autoReplacePanel.hidden = !showReplace;
   autoSelectPanel.hidden = !showSelect;
+  if (formatPanel) formatPanel.hidden = !showFormat;
   // 悬浮窗关闭时自动重置内容，下次展开是干净状态
   if (wasReplace && !showReplace) resetAutoReplacePanel();
   if (wasSelect && !showSelect) resetAutoSelectPanel();
+  if (showFormat) formatPanelController?.render();
   autoReplaceBtn.classList.toggle('active', showReplace);
   autoSelectBtn.classList.toggle('active', showSelect);
-  autoFabs.hidden = showReplace || showSelect; // 悬浮窗展开时隐藏两个入口按钮
+  formatCopyBtn?.classList.toggle('active', showFormat);
+  autoFabs.hidden = showReplace || showSelect || showFormat; // 悬浮窗展开时隐藏入口按钮组
 }
 
 function resetAutoReplacePanel() {
@@ -6854,8 +7474,8 @@ function setAutoStatus(el, text, flash = false) {
 // 批量替换：当前列表所有「官方译名包含查找内容」的条目，把查找内容全部替换为替换内容，
 // 作为待提交译名加入（与手动填入输入框后点「确定」的结果一致，重复项静默跳过）
 autoReplaceRun.addEventListener('click', () => {
-  const from = autoReplaceFrom.value.trim();
-  const to = autoReplaceTo.value.trim();
+  const from = unescapeInputNewlines(autoReplaceFrom.value.trim()).trim();
+  const to = unescapeInputNewlines(autoReplaceTo.value.trim()).trim();
   if (!from) { setAutoStatus(autoReplaceStatus, '请先填写查找内容'); return; }
   if (!to) { setAutoStatus(autoReplaceStatus, '请先填写替换内容'); return; }
   if (from === to) { setAutoStatus(autoReplaceStatus, '查找内容与替换内容相同，无需替换'); return; }
@@ -6990,7 +7610,7 @@ function advanceBatchSelect(counted) {
 }
 
 autoSelectRun.addEventListener('click', () => {
-  const query = autoSelectQuery.value.trim().toLowerCase();
+  const query = unescapeInputNewlines(autoSelectQuery.value.trim()).trim().toLowerCase();
   if (!query) { setAutoStatus(autoSelectStatus, '请先填写匹配内容'); return; }
   stopBatchSelect('');
   batchSelect = { query, idx: 0, waiting: false, entryId: null, candidates: [], count: 0 };
