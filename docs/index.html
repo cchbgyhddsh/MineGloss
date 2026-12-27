@@ -238,7 +238,18 @@
       <div class="format-preview">
         <label class="auto-field format-preview-field">
           <span>预览</span>
-          <span class="input-box px-box"><input id="format-preview-input" type="text" autocomplete="off" spellcheck="false" placeholder="输入含 § 格式代码的文本"></span>
+          <span class="input-box px-box format-preview-input-box">
+            <input id="format-preview-input" type="text" autocomplete="off" spellcheck="false" placeholder="输入含 § 格式代码的文本">
+            <span class="format-input-fade" aria-hidden="true"></span>
+            <span class="format-input-actions">
+              <button type="button" id="format-normalize-btn" class="format-input-btn" data-tip="整理格式" aria-label="整理格式">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 10h11M4 14h16M4 18h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </button>
+              <button type="button" id="format-input-copy-btn" class="format-input-btn" data-tip="复制" aria-label="复制">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M5 15H4V4h11v1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </button>
+            </span>
+          </span>
         </label>
         <div class="format-preview-output-wrap">
           <div id="format-preview-output" class="format-preview-output">

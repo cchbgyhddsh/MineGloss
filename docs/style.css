@@ -2863,6 +2863,16 @@ html[data-theme="light"] .icon-crop-slider {
   display: flex;
   flex-direction: column;
   padding: 0.8rem 0.9rem 0.9rem;
+  /* 视口过矮时由面板自身滚动兜底，避免内容溢出面板边框 */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.format-panel::-webkit-scrollbar { display: none; }
+/* 软键盘弹出时，以可视视口高度（键盘上方区域）为上限，并让预览区自适应压缩，
+   避免面板高度超出可视区域导致内容溢出、位置错乱 */
+html.keyboard-open .auto-panel.format-panel {
+  max-height: calc(var(--keyboard-visible-h, 100dvh) - 0.85rem);
 }
 .auto-panel.format-panel { width: min(460px, calc(100vw - 2.5rem)); }
 .format-panel[hidden] { display: none; }
@@ -2875,6 +2885,7 @@ html[data-theme="light"] .icon-crop-slider {
   flex: 1 1 auto;
   min-width: 0;
 }
+.format-scroll-wrap { flex: none; }
 .format-foot {
   flex: none;
   display: flex;
@@ -3043,15 +3054,71 @@ html[data-theme="light"] .icon-crop-slider {
 }
 /* 预览区域：位于卡片横向滚动区上方，使用 mcfc 渲染器实时显示 § 代码效果 */
 .format-preview {
-  flex: none;
+  /* 空间不足时优先压缩预览输出区，保持输入框与卡片行完整可见 */
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   margin-bottom: 0.55rem;
   padding-bottom: 0.55rem;
   border-bottom: var(--line-thin) solid var(--border);
 }
-.format-preview-field { margin-bottom: 0.4rem; }
-.format-preview-output-wrap { position: relative; }
+.format-preview-field { flex: none; margin-bottom: 0.4rem; }
+.format-preview-field .input-box { position: relative; }
+.format-preview-field .input-box > input { padding-right: 3.55rem; }
+/* 输入框右侧操作按钮：沿用主页搜索框内嵌图标按钮的样式与渐变遮罩 */
+.format-input-fade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3.85rem;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--control-fade);
+  pointer-events: none;
+  z-index: 1;
+}
+.format-input-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding-right: 0.3rem;
+}
+.format-input-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0.35rem;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  cursor: pointer;
+}
+.format-input-btn svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.format-input-btn:hover,
+.format-input-btn:focus { color: var(--text); outline: none; }
+.format-input-btn:active { filter: brightness(0.85); }
+.format-preview-output-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+}
 .format-preview-output {
-  height: 132px;
+  flex: 1 1 132px;
+  min-height: 64px;
   overflow-y: auto;
   padding: 0.35rem 0.65rem 0.35rem 0.45rem;
   border: var(--line-thin) solid var(--border);
@@ -3109,9 +3176,30 @@ html[data-theme="light"] .icon-crop-slider {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18);
   z-index: 2;
 }
+/* 预览区中同步显示输入框选区高亮 */
+.format-preview-selection {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  display: none;
+  pointer-events: none;
+  z-index: 1;
+  mix-blend-mode: screen;
+}
+:root[data-theme="light"] .format-preview-selection { mix-blend-mode: multiply; }
+.format-preview-selection-box {
+  position: absolute;
+  background: var(--selection-bg);
+  border-radius: 1px;
+  pointer-events: none;
+}
 @media (max-width: 640px) {
   /* 窄屏下使用几乎占满视口的宽度，卡片保持相同的横向滑动布局 */
   .auto-panel.format-panel { width: min(460px, calc(100vw - 1.8rem)); }
+  /* 输入字号不低于 16px，避免 iOS Safari 聚焦输入框时自动放大页面导致布局错乱 */
+  #format-preview-input { font-size: 16px; }
 }
 
 /* ---------- 通用代码编辑框（可复用：行号 / 高亮 / 当前行 / 工具栏） ---------- */
