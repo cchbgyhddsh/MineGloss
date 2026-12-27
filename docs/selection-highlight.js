@@ -11,19 +11,17 @@
 
   const STYLE_ID = 'mg-selection-highlight-style';
   const CANVAS_ID = 'mg-selection-highlight-canvas';
-  const COPY_BTN_ID = 'mg-selection-copy-btn';
   const HIGHLIGHT_NAME = 'mg-selection';
   const supportsHighlight = !!(window.CSS && CSS.highlights && typeof window.Highlight === 'function');
-  // iOS / iPadOS 不支持 ::selection 伪元素，无法通过样式隐藏系统蓝色选区，
-  // 因此禁用原生页面文字选择，改用脚本接管长按选区并自行绘制高亮与复制按钮
-  const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (isIOS) document.documentElement.classList.add('mg-ios-select');
 
   if (!document.getElementById(STYLE_ID)) {
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
+::-webkit-selection {
+  background-color: transparent !important;
+  color: inherit !important;
+}
 ::selection {
   background-color: transparent !important;
   color: inherit !important;
@@ -40,52 +38,6 @@ ${supportsHighlight ? `::highlight(${HIGHLIGHT_NAME}) {
   z-index: 1;
   margin: 0;
   padding: 0;
-}
-html.mg-ios-select body,
-html.mg-ios-select body * {
-  -webkit-user-select: none !important;
-  user-select: none !important;
-  -webkit-touch-callout: none !important;
-}
-html.mg-ios-select input,
-html.mg-ios-select textarea,
-html.mg-ios-select [contenteditable] {
-  -webkit-user-select: text !important;
-  user-select: text !important;
-  -webkit-touch-callout: default !important;
-}
-html.mg-ios-select a,
-html.mg-ios-select img {
-  -webkit-touch-callout: default !important;
-}
-#${COPY_BTN_ID} {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 140;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 56px;
-  height: 34px;
-  padding: 0 0.75rem;
-  border: var(--line-main, 2px) solid var(--accent-border, rgba(108, 195, 73, 0.5));
-  border-radius: var(--radius-md, 1px);
-  background: var(--surface-float, rgba(28, 28, 28, 0.94));
-  color: var(--accent-deep, #8ade67);
-  font-family: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
-  line-height: 1;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-  touch-action: manipulation;
-}
-#${COPY_BTN_ID}[hidden] { display: none; }
-#${COPY_BTN_ID}:active {
-  background: var(--accent-soft, rgba(108, 195, 73, 0.16));
 }
 `;
     (document.head || document.documentElement).appendChild(style);
@@ -123,23 +75,6 @@ html.mg-ios-select img {
 
   // 上一次完整测量的高亮几何（文档坐标），滚动/布局位移时通过锚点校验后整体平移复用
   let geometry = null;
-
-  // iOS 自定义选区状态：不依赖系统选区，由触摸长按 / 拖动维护 Range 边界
-  let customSel = null;
-  let copyBtn = null;
-  let wordSegmenter = null;
-  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
-    try {
-      wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
-    } catch (e) {
-      wordSegmenter = null;
-    }
-  }
-  const LONG_PRESS_MS = 420;
-  const LONG_PRESS_MOVE_TOLERANCE = 10;
-  let longPressTimer = 0;
-  let touchState = null;
-  let suppressClickUntil = 0;
 
   function ensureCanvas() {
     if (canvas) return true;
@@ -227,15 +162,13 @@ html.mg-ios-select img {
 
   // 不能复制的内容（按钮、开关、勾选框等交互控件或 user-select:none 区域）不绘制选区高光
   const NON_COPYABLE_SELECTOR = 'button, ore-button, ore-switch, ore-checkbox, ore-radio, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"]';
-  // iOS 下页面文字被统一设为不可原生选中，改为按元素语义判断可复制区域
-  const IOS_NON_COPYABLE_SELECTOR = NON_COPYABLE_SELECTOR + ', .mc-switch, .community-item, .code-editor-gutter, .code-complete-item';
   function isCopyableText(el) {
     let value = selectableCache.get(el);
     if (value !== undefined) return value;
     value = true;
-    if (el.closest(isIOS ? IOS_NON_COPYABLE_SELECTOR : NON_COPYABLE_SELECTOR)) {
+    if (el.closest(NON_COPYABLE_SELECTOR)) {
       value = false;
-    } else if (!isIOS) {
+    } else {
       const cs = getComputedStyle(el);
       const us = cs.userSelect || cs.webkitUserSelect || '';
       if (us === 'none') value = false;
@@ -414,7 +347,6 @@ html.mg-ios-select img {
               styleEl,
               lh,
               clip,
-              eligible: false,
               mutedRanges: null
             });
           }
@@ -428,9 +360,8 @@ html.mg-ios-select img {
       const chars = [];
       for (let si = 0; si < segments.length; si++) {
         const seg = segments[si];
-        seg.eligible = !seg.isMuted;
         for (let off = seg.start; off < seg.end; off++) {
-          chars.push({ seg: si, off, ch: seg.text[off], eligible: seg.eligible });
+          chars.push({ seg: si, off, ch: seg.text[off], eligible: !seg.isMuted });
         }
       }
       const pushMuted = (segIndex, from, to) => {
@@ -654,7 +585,7 @@ html.mg-ios-select img {
         }
       };
       const pairs = findFormatCodePairs(textHost.nodeValue, s, e);
-      if (!pairs || !pairs.length) {
+      if (!pairs.length) {
         collectSegment(s, e, normalBoxes);
       } else {
         let cursor = s;
@@ -690,247 +621,13 @@ html.mg-ios-select img {
     }
   }
 
-  // ---------- iOS 自定义选区（替代被系统蓝色高亮覆盖的原生选区） ----------
-  function compareTextPoints(nodeA, offsetA, nodeB, offsetB) {
-    if (nodeA === nodeB) {
-      return offsetA === offsetB ? 0 : (offsetA < offsetB ? -1 : 1);
-    }
-    const pos = nodeA.compareDocumentPosition(nodeB);
-    if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
-    if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
-    return 0;
-  }
-
-  function firstTextNode(node) {
-    if (!node) return null;
-    if (node.nodeType === 3) return node.nodeValue ? node : null;
-    if (node.nodeType !== 1) return null;
-    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-    let n;
-    while ((n = walker.nextNode())) {
-      if (n.nodeValue) return n;
-    }
-    return null;
-  }
-
-  // 把触摸点解析为可复制文本节点中的位置
-  function caretFromPoint(x, y) {
-    let node = null;
-    let offset = 0;
-    if (typeof document.caretRangeFromPoint === 'function') {
-      const r = document.caretRangeFromPoint(x, y);
-      if (r) {
-        node = r.startContainer;
-        offset = r.startOffset;
-      }
-    } else if (typeof document.caretPositionFromPoint === 'function') {
-      const p = document.caretPositionFromPoint(x, y);
-      if (p) {
-        node = p.offsetNode;
-        offset = p.offset;
-      }
-    }
-    if (!node) return null;
-    if (node.nodeType === 3) {
-      const parent = node.parentElement;
-      if (!parent || !isCopyableText(parent)) return null;
-      return { node, offset: Math.max(0, Math.min(offset, node.nodeValue.length)) };
-    }
-    if (node.nodeType === 1) {
-      // 落在文本块空白处时，退回到命中的可复制元素的首 / 尾文本
-      const hit = document.elementFromPoint(x, y);
-      if (!hit || !isCopyableText(hit)) return null;
-      const textNode = firstTextNode(hit);
-      if (!textNode) return null;
-      const rect = hit.getBoundingClientRect();
-      return { node: textNode, offset: x < rect.left + rect.width / 2 ? 0 : textNode.nodeValue.length };
-    }
-    return null;
-  }
-
-  function wordRangeAt(node, offset) {
-    const text = node.nodeValue || '';
-    if (!text) return null;
-    const pos = Math.max(0, Math.min(offset, text.length));
-    if (wordSegmenter) {
-      const segs = Array.from(wordSegmenter.segment(text));
-      let hit = segs.find(s => pos >= s.index && pos < s.index + s.segment.length);
-      if (!hit && pos === text.length && segs.length) hit = segs[segs.length - 1];
-      if (hit) {
-        if (hit.isWordLike || !/\s/.test(hit.segment)) {
-          return { start: hit.index, end: hit.index + hit.segment.length };
-        }
-        let best = null;
-        let bestDist = Infinity;
-        for (const s of segs) {
-          if (!s.isWordLike) continue;
-          const end = s.index + s.segment.length;
-          const dist = pos < s.index ? s.index - pos : (pos > end ? pos - end : 0);
-          if (dist < bestDist) {
-            best = s;
-            bestDist = dist;
-          }
-        }
-        if (best) return { start: best.index, end: best.index + best.segment.length };
-        return { start: hit.index, end: hit.index + hit.segment.length };
-      }
-    }
-    let i = Math.min(pos, text.length - 1);
-    if (i < 0) return null;
-    const isWordChar = ch => /[\p{L}\p{N}_]/u.test(ch);
-    if (!isWordChar(text[i])) return { start: i, end: i + 1 };
-    let start = i;
-    let end = i;
-    while (start > 0 && isWordChar(text[start - 1])) start--;
-    while (end + 1 < text.length && isWordChar(text[end + 1])) end++;
-    return { start, end: end + 1 };
-  }
-
-  function getCustomRange() {
-    if (!customSel) return null;
-    const { startNode, startOffset, endNode, endOffset } = customSel;
-    if (!startNode || !endNode || !startNode.isConnected || !endNode.isConnected) return null;
-    const range = document.createRange();
-    try {
-      range.setStart(startNode, Math.max(0, Math.min(startOffset, startNode.nodeValue.length)));
-      range.setEnd(endNode, Math.max(0, Math.min(endOffset, endNode.nodeValue.length)));
-    } catch (e) {
-      return null;
-    }
-    return range.collapsed ? null : range;
-  }
-
-  function getCustomSelectedText() {
-    const range = getCustomRange();
-    if (!range) return '';
-    return range.toString().replace(/\u00AD/g, '').replace(/\u21B5/g, '\n');
-  }
-
-  function clearCustomSelection(schedule = true) {
-    const had = !!customSel || (copyBtn && !copyBtn.hidden);
-    customSel = null;
-    if (copyBtn) copyBtn.hidden = true;
-    if (!had) return;
-    const sel = window.getSelection();
-    if (sel && sel.rangeCount) {
-      try { sel.removeAllRanges(); } catch (e) {}
-    }
-    if (schedule) scheduleSync();
-  }
-
-  function copyPlainText(text) {
-    const fallback = () => {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;';
-      document.body.appendChild(ta);
-      ta.focus({ preventScroll: true });
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-      let ok = false;
-      try { ok = document.execCommand('copy'); } catch (e) {}
-      ta.remove();
-      return ok;
-    };
-    if (navigator.clipboard && window.isSecureContext) {
-      return navigator.clipboard.writeText(text).then(() => true).catch(() => fallback());
-    }
-    return Promise.resolve().then(fallback);
-  }
-
-  function ensureCopyButton() {
-    if (copyBtn) return copyBtn;
-    const btn = document.createElement('button');
-    btn.id = COPY_BTN_ID;
-    btn.type = 'button';
-    btn.textContent = '复制';
-    btn.setAttribute('aria-label', '复制选中文字');
-    btn.hidden = true;
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!customSel) return;
-      const text = getCustomSelectedText();
-      if (!text) {
-        clearCustomSelection();
-        return;
-      }
-      copyPlainText(text).then((ok) => {
-        if (ok) {
-          if (typeof window.showToast === 'function') window.showToast('已复制到剪贴板', 'success');
-          clearCustomSelection();
-        } else if (typeof window.showToast === 'function') {
-          window.showToast('复制失败', 'error');
-        }
-      });
-    });
-    document.documentElement.appendChild(btn);
-    copyBtn = btn;
-    return btn;
-  }
-
-  function updateCopyButtonPosition() {
-    if (!customSel || !copyBtn || copyBtn.hidden) return;
-    let rect = null;
-    try {
-      const r = document.createRange();
-      const focusNode = customSel.focusNode;
-      if (focusNode && focusNode.isConnected) {
-        r.setStart(focusNode, Math.max(0, Math.min(customSel.focusOffset, focusNode.nodeValue.length)));
-        r.collapse(true);
-        rect = r.getBoundingClientRect();
-      }
-    } catch (e) {
-      rect = null;
-    }
-    if (!rect || (rect.width === 0 && rect.height === 0)) {
-      const range = getCustomRange();
-      const rects = range ? range.getClientRects() : [];
-      rect = rects.length ? rects[rects.length - 1] : null;
-    }
-    if (!rect) {
-      copyBtn.hidden = true;
-      return;
-    }
-    const btnW = copyBtn.offsetWidth || 56;
-    const btnH = copyBtn.offsetHeight || 34;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    let left = rect.left;
-    let top = rect.top - btnH - 10;
-    if (top < 8) top = rect.bottom + 10;
-    left = Math.max(8, Math.min(vw - btnW - 8, left));
-    top = Math.max(8, Math.min(vh - btnH - 8, top));
-    copyBtn.style.left = Math.round(left) + 'px';
-    copyBtn.style.top = Math.round(top) + 'px';
-  }
-
-  function showCopyButton() {
-    if (!isIOS) return;
-    const btn = ensureCopyButton();
-    btn.hidden = false;
-    updateCopyButtonPosition();
-  }
-
-  function sameSelection(sig, geometrySig) {
-    if (!sig || !geometrySig) return false;
-    if (sig.custom || geometrySig.custom) {
-      return sig.custom === geometrySig.custom &&
-        sig.anchorNode === geometrySig.anchorNode &&
-        sig.anchorOffset === geometrySig.anchorOffset &&
-        sig.focusNode === geometrySig.focusNode &&
-        sig.focusOffset === geometrySig.focusOffset &&
-        sig.startNode === geometrySig.startNode &&
-        sig.startOffset === geometrySig.startOffset &&
-        sig.endNode === geometrySig.endNode &&
-        sig.endOffset === geometrySig.endOffset;
-    }
-    return sig.rangeCount === geometrySig.rangeCount &&
-      sig.anchorNode === geometrySig.anchorNode &&
-      sig.anchorOffset === geometrySig.anchorOffset &&
-      sig.focusNode === geometrySig.focusNode &&
-      sig.focusOffset === geometrySig.focusOffset;
+  function sameSelection(selection, sig) {
+    return !!sig &&
+      sig.rangeCount === selection.rangeCount &&
+      sig.anchorNode === selection.anchorNode &&
+      sig.anchorOffset === selection.anchorOffset &&
+      sig.focusNode === selection.focusNode &&
+      sig.focusOffset === selection.focusOffset;
   }
 
   function makeAnchor(nodes, starts, ends, i) {
@@ -1312,7 +1009,6 @@ html.mg-ios-select img {
     const colors = getColors();
     const active = document.activeElement;
     if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
-      if (customSel) clearCustomSelection(false);
       geometry = null;
       clearHighlightRanges();
       if (ensureCanvas()) {
@@ -1325,50 +1021,15 @@ html.mg-ios-select img {
       return;
     }
 
-    let ranges = null;
-    let sig = null;
-    if (customSel) {
-      const customRange = getCustomRange();
-      if (!customRange) {
-        clearCustomSelection(false);
-      } else {
-        ranges = [customRange];
-        sig = {
-          custom: true,
-          anchorNode: customSel.anchorNode,
-          anchorOffset: customSel.anchorOffset,
-          focusNode: customSel.focusNode,
-          focusOffset: customSel.focusOffset,
-          startNode: customSel.startNode,
-          startOffset: customSel.startOffset,
-          endNode: customSel.endNode,
-          endOffset: customSel.endOffset
-        };
-      }
-    }
-    if (!ranges) {
-      const selection = window.getSelection();
-      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        geometry = null;
-        clearHighlightRanges();
-        parkCanvas();
-        return;
-      }
-      ranges = [];
-      for (let i = 0; i < selection.rangeCount; i++) ranges.push(selection.getRangeAt(i));
-      sig = {
-        custom: false,
-        rangeCount: selection.rangeCount,
-        anchorNode: selection.anchorNode,
-        anchorOffset: selection.anchorOffset,
-        focusNode: selection.focusNode,
-        focusOffset: selection.focusOffset
-      };
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      geometry = null;
+      clearHighlightRanges();
+      parkCanvas();
+      return;
     }
 
-    if (customSel) updateCopyButtonPosition();
-
-    if (geometry && sameSelection(sig, geometry.sig)) {
+    if (geometry && sameSelection(selection, geometry.sig)) {
       const drift = computeDrift(geometry);
       if (drift) {
         if (geometry.mode === 'doc') renderDocIfNeeded(geometry, drift, colors);
@@ -1382,8 +1043,8 @@ html.mg-ios-select img {
       docScroll: true
     };
     let layerZ = 0;
-    for (let i = 0; i < ranges.length; i++) {
-      const z = collectRangeData(ranges[i], out);
+    for (let i = 0; i < selection.rangeCount; i++) {
+      const z = collectRangeData(selection.getRangeAt(i), out);
       if (z > layerZ) layerZ = z;
     }
     syncHighlightRanges(out.nodes, out.starts, out.ends);
@@ -1422,7 +1083,13 @@ html.mg-ios-select img {
       bounds: bTop === Infinity ? null : { left: bLeft, top: bTop, right: bRight, bottom: bBottom },
       layerZ,
       anchors: makeAnchors(out.nodes, out.starts, out.ends),
-      sig,
+      sig: {
+        rangeCount: selection.rangeCount,
+        anchorNode: selection.anchorNode,
+        anchorOffset: selection.anchorOffset,
+        focusNode: selection.focusNode,
+        focusOffset: selection.focusOffset
+      },
       mode: out.docScroll ? 'doc' : 'fixed',
       band: null,
       idle: false,
@@ -1461,183 +1128,6 @@ html.mg-ios-select img {
       attributeFilter: ['data-theme']
     });
   }
-  function setupIOSSelection() {
-    if (!isIOS) return;
-    const cancelLongPress = () => {
-      if (longPressTimer) {
-        clearTimeout(longPressTimer);
-        longPressTimer = 0;
-      }
-    };
-    const isEditableTarget = (target) => target instanceof Element &&
-      !!target.closest('input, textarea, [contenteditable], select');
-
-    const updateSelectionFromPoint = (x, y) => {
-      if (!touchState || !touchState.base || !customSel) return;
-      let pos = caretFromPoint(x, y);
-      if (!pos) pos = caretFromPoint(x, Math.max(0, y - 14));
-      if (!pos) return;
-      const base = touchState.base;
-      const cmpStart = compareTextPoints(pos.node, pos.offset, base.startNode, base.startOffset);
-      const cmpEnd = compareTextPoints(pos.node, pos.offset, base.endNode, base.endOffset);
-      let startNode = base.startNode;
-      let startOffset = base.startOffset;
-      let endNode = base.endNode;
-      let endOffset = base.endOffset;
-      let focusNode = base.endNode;
-      let focusOffset = base.endOffset;
-      if (cmpStart < 0) {
-        startNode = pos.node;
-        startOffset = pos.offset;
-        focusNode = pos.node;
-        focusOffset = pos.offset;
-      } else if (cmpEnd > 0) {
-        endNode = pos.node;
-        endOffset = pos.offset;
-        focusNode = pos.node;
-        focusOffset = pos.offset;
-      }
-      customSel = {
-        startNode, startOffset,
-        endNode, endOffset,
-        anchorNode: base.startNode, anchorOffset: base.startOffset,
-        focusNode, focusOffset
-      };
-      scheduleSync();
-      updateCopyButtonPosition();
-    };
-
-    document.addEventListener('touchstart', (e) => {
-      cancelLongPress();
-      if (e.touches.length !== 1) {
-        touchState = null;
-        return;
-      }
-      const touch = e.touches[0];
-      const target = e.target instanceof Element ? e.target : null;
-      if (!target) {
-        touchState = null;
-        return;
-      }
-      if (target.closest('#' + COPY_BTN_ID)) {
-        touchState = null;
-        return;
-      }
-      if (isEditableTarget(target)) {
-        touchState = null;
-        if (customSel) clearCustomSelection();
-        return;
-      }
-      touchState = {
-        id: touch.identifier,
-        startX: touch.clientX,
-        startY: touch.clientY,
-        moved: false,
-        longPressed: false,
-        selecting: false,
-        hadSelection: !!customSel,
-        base: null
-      };
-      longPressTimer = setTimeout(() => {
-        longPressTimer = 0;
-        if (!touchState || touchState.moved || touchState.longPressed) return;
-        const pos = caretFromPoint(touchState.startX, touchState.startY);
-        if (!pos) return;
-        const word = wordRangeAt(pos.node, pos.offset);
-        if (!word) return;
-        const active = document.activeElement;
-        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) active.blur();
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount) {
-          try { sel.removeAllRanges(); } catch (err) {}
-        }
-        touchState.longPressed = true;
-        touchState.selecting = true;
-        touchState.base = {
-          startNode: pos.node, startOffset: word.start,
-          endNode: pos.node, endOffset: word.end
-        };
-        customSel = {
-          startNode: pos.node, startOffset: word.start,
-          endNode: pos.node, endOffset: word.end,
-          anchorNode: pos.node, anchorOffset: word.start,
-          focusNode: pos.node, focusOffset: word.end
-        };
-        suppressClickUntil = Date.now() + 600;
-        scheduleSync();
-        showCopyButton();
-      }, LONG_PRESS_MS);
-    }, { passive: true });
-
-    document.addEventListener('touchmove', (e) => {
-      if (!touchState) return;
-      const touch = e.touches.length ? e.touches[0] : null;
-      if (!touch) return;
-      if (!touchState.longPressed) {
-        const dx = touch.clientX - touchState.startX;
-        const dy = touch.clientY - touchState.startY;
-        if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE) {
-          touchState.moved = true;
-          cancelLongPress();
-        }
-        return;
-      }
-      if (touchState.selecting) {
-        if (e.cancelable) e.preventDefault();
-        updateSelectionFromPoint(touch.clientX, touch.clientY);
-      }
-    }, { passive: false });
-
-    const endTouch = (e) => {
-      cancelLongPress();
-      if (!touchState) return;
-      const state = touchState;
-      touchState = null;
-      if (state.longPressed) {
-        suppressClickUntil = Date.now() + 600;
-        if (customSel) {
-          showCopyButton();
-          scheduleSync();
-        }
-        return;
-      }
-      if (!state.moved && state.hadSelection && customSel) {
-        const target = e.target instanceof Element ? e.target : null;
-        if (!target || !target.closest('#' + COPY_BTN_ID)) clearCustomSelection();
-      }
-    };
-    document.addEventListener('touchend', endTouch, { passive: true });
-    document.addEventListener('touchcancel', endTouch, { passive: true });
-
-    // 长按选区后阻止系统生成的 click 误触发卡片选择 / 按钮操作
-    document.addEventListener('click', (e) => {
-      const target = e.target instanceof Element ? e.target : null;
-      if (target && target.closest('#' + COPY_BTN_ID)) return;
-      if (Date.now() < suppressClickUntil) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    }, true);
-
-    // 屏蔽长按文本时的系统上下文菜单（输入控件保留原生粘贴菜单）
-    document.addEventListener('contextmenu', (e) => {
-      const target = e.target instanceof Element ? e.target : null;
-      if (isEditableTarget(target)) return;
-      if (customSel || Date.now() < suppressClickUntil) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    }, true);
-
-    // 硬件键盘复制时输出自定义选区文本
-    document.addEventListener('copy', (e) => {
-      if (!customSel || !e.clipboardData) return;
-      e.preventDefault();
-      e.clipboardData.setData('text/plain', getCustomSelectedText());
-    }, true);
-  }
-  setupIOSSelection();
-
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', syncHighlight, { once: true });
   } else {
