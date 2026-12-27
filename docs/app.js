@@ -4565,6 +4565,9 @@ let formatPanelController = null;
   const switchBtn = document.getElementById('format-edition-switch');
   const gridEl = document.getElementById('format-grid');
   const previewInput = document.getElementById('format-preview-input');
+  const normalizeBtn = document.getElementById('format-normalize-btn');
+  const inputCopyBtn = document.getElementById('format-input-copy-btn');
+  const subtitleEl = panel.querySelector('.format-subtitle');
   const previewEl = document.getElementById('format-preview-text');
   const previewOut = document.getElementById('format-preview-output');
   const vTrack = document.getElementById('format-vscroll');
@@ -4579,8 +4582,20 @@ let formatPanelController = null;
   let vDrag = null;
   let caretEl = null;
   let caretRaf = 0;
+  let selectionLayer = null;
+  let previewDrag = null;
+  let previewDragPoint = null;
+  let previewAutoScrollRaf = 0;
+  let suppressPreviewClick = false;
 
   const editionLabel = value => (value === 'bedrock' ? '基岩版' : 'Java版');
+  // 输入框聚焦时卡片点击只插入，右下角提示同步切换；未聚焦时仍为点击复制
+  function updateFormatSubtitle() {
+    if (!subtitleEl) return;
+    subtitleEl.textContent = document.activeElement === previewInput
+      ? '点击插入对应的§代码'
+      : '点击复制对应的§代码';
+  }
 
   function updateFormatHScroll() {
     if (!scrollEl || !hTrack || !hThumb) return;
@@ -4742,37 +4757,107 @@ let formatPanelController = null;
     return caretEl;
   }
 
-  // 在预览区域同步显示输入框光标位置
-  function updatePreviewCaret() {
-    if (!previewInput || !previewEl) return;
-    const focused = document.activeElement === previewInput;
-    const start = previewInput.selectionStart;
-    const end = previewInput.selectionEnd;
-    if (!focused || start == null || start !== end) {
-      if (caretEl) caretEl.style.display = 'none';
-      return;
+  function ensurePreviewSelectionLayer() {
+    if (!previewEl) return null;
+    if (!selectionLayer) {
+      selectionLayer = document.createElement('div');
+      selectionLayer.className = 'format-preview-selection';
+      selectionLayer.setAttribute('aria-hidden', 'true');
     }
+    if (selectionLayer.parentElement !== previewEl) previewEl.appendChild(selectionLayer);
+    return selectionLayer;
+  }
+
+  function hidePreviewSelection() {
+    if (!selectionLayer) return;
+    selectionLayer.style.display = 'none';
+    selectionLayer.textContent = '';
+  }
+
+  // 把预览中的可见字符按输入框原始选区高亮，支持自动换行后的多行合并
+  function renderPreviewSelection(start, end) {
+    if (!previewEl) return;
+    const layer = ensurePreviewSelectionLayer();
+    if (!layer) return;
+    const previewRect = previewEl.getBoundingClientRect();
     const lineEls = previewEl.querySelectorAll('.format-preview-line');
-    if (!lineEls.length) {
-      if (caretEl) caretEl.style.display = 'none';
+    const boxes = [];
+    for (let li = 0; li < lineEls.length; li++) {
+      const lineEl = lineEls[li];
+      const meta = lineEl._previewLine;
+      if (!meta) continue;
+      const container = lineEl.firstElementChild;
+      const chars = container ? container.children : [];
+      let run = null;
+      const flush = () => {
+        if (run) {
+          boxes.push(run);
+          run = null;
+        }
+      };
+      const count = Math.min(chars.length, meta.rawIndices.length);
+      for (let i = 0; i < count; i++) {
+        const raw = meta.rawIndices[i];
+        if (raw < start || raw >= end) {
+          flush();
+          continue;
+        }
+        const r = chars[i].getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) {
+          flush();
+          continue;
+        }
+        const left = r.left - previewRect.left;
+        const right = r.right - previewRect.left;
+        const top = r.top - previewRect.top;
+        const bottom = r.bottom - previewRect.top;
+        if (run && Math.abs(run.top - top) < 1 && Math.abs(run.bottom - bottom) < 1 && left <= run.right + 0.75) {
+          if (right > run.right) run.right = right;
+        } else {
+          flush();
+          run = { left, right, top, bottom };
+        }
+      }
+      flush();
+    }
+    layer.textContent = '';
+    if (!boxes.length) {
+      layer.style.display = 'none';
       return;
     }
+    layer.style.display = 'block';
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const box = document.createElement('div');
+      box.className = 'format-preview-selection-box';
+      box.style.left = b.left + 'px';
+      box.style.top = b.top + 'px';
+      box.style.width = (b.right - b.left) + 'px';
+      box.style.height = (b.bottom - b.top) + 'px';
+      frag.appendChild(box);
+    }
+    layer.appendChild(frag);
+  }
+
+  // 根据输入框原始下标找到预览中的光标坐标
+  function getPreviewPoint(rawIndex) {
+    if (!previewEl) return null;
+    const lineEls = previewEl.querySelectorAll('.format-preview-line');
+    if (!lineEls.length) return null;
     let lineEl = lineEls[lineEls.length - 1];
     for (let i = 0; i < lineEls.length; i++) {
       const meta = lineEls[i]._previewLine;
-      if (meta && meta.breakLen > 0 && start < meta.breakStart + meta.breakLen) {
+      if (meta && meta.breakLen > 0 && rawIndex < meta.breakStart + meta.breakLen) {
         lineEl = lineEls[i];
         break;
       }
     }
     const meta = lineEl._previewLine;
-    if (!meta) {
-      if (caretEl) caretEl.style.display = 'none';
-      return;
-    }
+    if (!meta) return null;
     let offset = meta.rawIndices.length;
     for (let i = 0; i < meta.rawIndices.length; i++) {
-      if (meta.rawIndices[i] >= start) {
+      if (meta.rawIndices[i] >= rawIndex) {
         offset = i;
         break;
       }
@@ -4797,18 +4882,162 @@ let formatPanelController = null;
       x = 0;
       y = lineRect.top - previewRect.top;
     }
-    // 光标超出预览框可视范围时自动滚动到可见位置
-    if (previewOut) {
-      const visibleTop = previewOut.scrollTop;
-      const visibleBottom = visibleTop + previewOut.clientHeight;
-      if (y < visibleTop) previewOut.scrollTop = Math.max(0, y);
-      else if (y + lh > visibleBottom) previewOut.scrollTop = y + lh - previewOut.clientHeight;
+    return { x, y, lh };
+  }
+
+  function scrollPreviewToRawIndex(rawIndex) {
+    if (!previewOut) return;
+    const pt = getPreviewPoint(rawIndex);
+    if (!pt) return;
+    const visibleTop = previewOut.scrollTop;
+    const visibleBottom = visibleTop + previewOut.clientHeight;
+    if (pt.y < visibleTop) previewOut.scrollTop = Math.max(0, pt.y);
+    else if (pt.y + pt.lh > visibleBottom) previewOut.scrollTop = pt.y + pt.lh - previewOut.clientHeight;
+  }
+
+  // 根据鼠标坐标定位预览中的行号与可见字符偏移（兼容自动换行与空行）
+  function locatePreviewOffset(clientX, clientY) {
+    if (!previewInput || !previewEl) return null;
+    const lineEls = previewEl.querySelectorAll('.format-preview-line');
+    if (!lineEls.length) return null;
+    let bestLine = null;
+    let bestLineIndex = 0;
+    let bestLineDist = Infinity;
+    for (let i = 0; i < lineEls.length; i++) {
+      const r = lineEls[i].getBoundingClientRect();
+      const d = clientY < r.top ? r.top - clientY : (clientY > r.bottom ? clientY - r.bottom : 0);
+      if (d < bestLineDist) {
+        bestLineDist = d;
+        bestLine = lineEls[i];
+        bestLineIndex = i;
+      }
     }
+    const meta = bestLine && bestLine._previewLine;
+    if (!meta) return null;
+    const container = bestLine.firstElementChild;
+    const chars = container ? container.children : [];
+    let offset = chars.length;
+    if (chars.length) {
+      const rects = [];
+      for (let i = 0; i < chars.length; i++) rects.push(chars[i].getBoundingClientRect());
+      let bestRowDist = Infinity;
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const d = clientY < r.top ? r.top - clientY : (clientY > r.bottom ? clientY - r.bottom : 0);
+        if (d < bestRowDist) bestRowDist = d;
+      }
+      let found = false;
+      let lastOnRow = -1;
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        const d = clientY < r.top ? r.top - clientY : (clientY > r.bottom ? clientY - r.bottom : 0);
+        if (d > bestRowDist + 1) continue;
+        lastOnRow = i;
+        if (clientX <= r.left + r.width / 2) {
+          offset = i;
+          found = true;
+          break;
+        }
+      }
+      if (!found) offset = lastOnRow >= 0 ? lastOnRow + 1 : chars.length;
+    }
+    offset = Math.max(0, Math.min(offset, meta.text.length));
+    return { lineIndex: bestLineIndex, offset };
+  }
+
+  function locatePreviewRawIndex(clientX, clientY) {
+    const loc = locatePreviewOffset(clientX, clientY);
+    if (!loc || !previewInput || !previewEl) return null;
+    const lineEl = previewEl.querySelectorAll('.format-preview-line')[loc.lineIndex];
+    const meta = lineEl && lineEl._previewLine;
+    if (!meta) return null;
+    const rawIndex = loc.offset < meta.text.length ? meta.rawIndices[loc.offset] : meta.breakStart;
+    return Math.max(0, Math.min(rawIndex, previewInput.value.length));
+  }
+
+  // 预览选区映射到输入框原始下标时，选区起止均排除紧邻的 § 格式代码
+  function rawEndOfPreviewChar(meta, index) {
+    if (index < 0 || index >= meta.rawIndices.length) return meta.breakStart;
+    const start = meta.rawIndices[index];
+    const raw = previewInput ? previewInput.value : '';
+    if (raw[start] === '\\' && raw[start + 1] === '\\') return start + 2;
+    if (raw[start] === '\\' && raw[start + 1] === 'n') return start + 2;
+    return start + 1;
+  }
+
+  function rawStartAtPreviewOffset(meta, offset) {
+    if (offset <= 0) return meta.rawIndices.length ? meta.rawIndices[0] : meta.breakStart;
+    if (offset >= meta.rawIndices.length) {
+      return meta.rawIndices.length ? rawEndOfPreviewChar(meta, meta.rawIndices.length - 1) : meta.breakStart;
+    }
+    return meta.rawIndices[offset];
+  }
+
+  function rawEndAtPreviewOffset(meta, offset) {
+    if (offset <= 0) return meta.rawIndices.length ? meta.rawIndices[0] : meta.breakStart;
+    return rawEndOfPreviewChar(meta, Math.min(offset, meta.rawIndices.length) - 1);
+  }
+
+  function comparePreviewOffset(a, b) {
+    if (!a || !b) return 0;
+    if (a.lineIndex !== b.lineIndex) return a.lineIndex - b.lineIndex;
+    if (a.offset === b.offset) return 0;
+    return a.offset < b.offset ? -1 : 1;
+  }
+
+  function previewOffsetToRawRange(anchor, focus) {
+    if (!previewInput || !previewEl || !anchor || !focus) return null;
+    const cmp = comparePreviewOffset(anchor, focus);
+    if (cmp === 0) return null;
+    const lineEls = previewEl.querySelectorAll('.format-preview-line');
+    const startLoc = cmp < 0 ? anchor : focus;
+    const endLoc = cmp < 0 ? focus : anchor;
+    const startMeta = lineEls[startLoc.lineIndex] && lineEls[startLoc.lineIndex]._previewLine;
+    const endMeta = lineEls[endLoc.lineIndex] && lineEls[endLoc.lineIndex]._previewLine;
+    if (!startMeta || !endMeta) return null;
+    const rawStart = Math.max(0, Math.min(rawStartAtPreviewOffset(startMeta, startLoc.offset), previewInput.value.length));
+    const rawEnd = Math.max(0, Math.min(rawEndAtPreviewOffset(endMeta, endLoc.offset), previewInput.value.length));
+    const start = Math.min(rawStart, rawEnd);
+    const end = Math.max(rawStart, rawEnd);
+    if (end <= start) return null;
+    return { start, end, backward: cmp > 0 };
+  }
+
+  // 在预览区域同步显示输入框光标 / 选区位置
+  function updatePreviewCaret() {
+    if (!previewInput || !previewEl) return;
+    const focused = document.activeElement === previewInput;
+    let start = previewInput.selectionStart;
+    let end = previewInput.selectionEnd;
+    if (!focused || start == null || end == null) {
+      if (caretEl) caretEl.style.display = 'none';
+      hidePreviewSelection();
+      return;
+    }
+    if (start > end) {
+      const tmp = start;
+      start = end;
+      end = tmp;
+    }
+    if (end > start) {
+      if (caretEl) caretEl.style.display = 'none';
+      renderPreviewSelection(start, end);
+      const focusPos = previewInput.selectionDirection === 'backward' ? start : end;
+      scrollPreviewToRawIndex(focusPos);
+      return;
+    }
+    hidePreviewSelection();
+    const pt = getPreviewPoint(start);
+    if (!pt) {
+      if (caretEl) caretEl.style.display = 'none';
+      return;
+    }
+    scrollPreviewToRawIndex(start);
     const caret = ensurePreviewCaret();
     if (!caret) return;
     caret.style.display = 'block';
-    caret.style.transform = `translate(${x}px, ${y}px)`;
-    caret.style.height = lh + 'px';
+    caret.style.transform = `translate(${pt.x}px, ${pt.y}px)`;
+    caret.style.height = pt.lh + 'px';
   }
 
   function schedulePreviewCaret() {
@@ -4821,36 +5050,14 @@ let formatPanelController = null;
 
   // 点击预览文字时，把输入框光标移到对应的原始输入位置
   function handlePreviewClick(e) {
-    if (!previewInput || !previewEl) return;
-    const lineEls = previewEl.querySelectorAll('.format-preview-line');
-    if (!lineEls.length) return;
-    let lineIdx = -1;
-    let target = e.target instanceof Element ? e.target : null;
-    const clickedLine = target ? target.closest('.format-preview-line') : null;
-    if (clickedLine) lineIdx = Array.prototype.indexOf.call(previewEl.children, clickedLine);
-    if (lineIdx < 0) lineIdx = lineEls.length - 1;
-    const lineEl = lineEls[lineIdx];
-    const meta = lineEl && lineEl._previewLine;
-    if (!meta) return;
-    e.preventDefault();
-    let offset = 0;
-    const container = lineEl.firstElementChild;
-    if (container) {
-      const chars = container.children;
-      let charEl = target;
-      while (charEl && charEl.parentElement !== container) charEl = charEl.parentElement;
-      if (charEl && charEl.parentElement === container) {
-        const idx = Array.prototype.indexOf.call(chars, charEl);
-        const rect = charEl.getBoundingClientRect();
-        offset = idx + (e.clientX > rect.left + rect.width / 2 ? 1 : 0);
-      } else {
-        // 点击行尾空白区域：定位到该行末尾
-        offset = chars.length;
-      }
+    if (suppressPreviewClick) {
+      suppressPreviewClick = false;
+      return;
     }
-    offset = Math.max(0, Math.min(offset, meta.text.length));
-    const rawIndex = offset < meta.text.length ? meta.rawIndices[offset] : meta.breakStart;
-    const pos = Math.max(0, Math.min(rawIndex, previewInput.value.length));
+    if (!previewInput || !previewEl) return;
+    const pos = locatePreviewRawIndex(e.clientX, e.clientY);
+    if (pos == null) return;
+    e.preventDefault();
     previewInput.focus({ preventScroll: true });
     previewInput.setSelectionRange(pos, pos);
     scrollInputCaretIntoView(previewInput, pos);
@@ -4875,10 +5082,13 @@ let formatPanelController = null;
     }
     renderPreview();
     scheduleFormatHScroll();
+    updateFormatSubtitle();
   }
 
   trigger.addEventListener('click', () => toggleAutoPanel('format'));
   previewInput?.addEventListener('input', renderPreview);
+  previewInput?.addEventListener('focus', updateFormatSubtitle);
+  previewInput?.addEventListener('blur', () => setTimeout(updateFormatSubtitle, 0));
   ['click', 'keyup', 'select', 'focus', 'blur'].forEach((ev) => {
     previewInput?.addEventListener(ev, schedulePreviewCaret);
   });
@@ -4886,6 +5096,99 @@ let formatPanelController = null;
     if (document.activeElement === previewInput) schedulePreviewCaret();
   });
   previewOut?.addEventListener('click', handlePreviewClick);
+
+  // 鼠标在预览区按住拖动时建立选区（同步到输入框并高亮预览文字）
+  const updatePreviewDragSelection = (clientX, clientY) => {
+    if (!previewDrag || !previewInput) return;
+    const loc = locatePreviewOffset(clientX, clientY);
+    if (!loc) return;
+    const key = loc.lineIndex + ':' + loc.offset;
+    if (key === previewDrag.lastKey) return;
+    previewDrag.lastKey = key;
+    const range = previewOffsetToRawRange(previewDrag.anchor, loc);
+    if (!range) {
+      const pos = previewDrag.caretPos;
+      previewInput.setSelectionRange(pos, pos);
+      return;
+    }
+    previewInput.setSelectionRange(range.start, range.end, range.backward ? 'backward' : 'forward');
+    const focusRaw = range.backward ? range.start : range.end;
+    scrollInputCaretIntoView(previewInput, focusRaw);
+    schedulePreviewCaret();
+  };
+  const stopPreviewAutoScroll = () => {
+    if (previewAutoScrollRaf) {
+      cancelAnimationFrame(previewAutoScrollRaf);
+      previewAutoScrollRaf = 0;
+    }
+  };
+  const tickPreviewAutoScroll = () => {
+    previewAutoScrollRaf = 0;
+    if (!previewDrag || !previewOut || !previewDragPoint) return;
+    const rect = previewOut.getBoundingClientRect();
+    let dy = 0;
+    if (previewDragPoint.y < rect.top + 14) dy = -8;
+    else if (previewDragPoint.y > rect.bottom - 14) dy = 8;
+    if (!dy) return;
+    const before = previewOut.scrollTop;
+    const max = Math.max(0, previewOut.scrollHeight - previewOut.clientHeight);
+    previewOut.scrollTop = Math.max(0, Math.min(max, before + dy));
+    if (previewOut.scrollTop !== before) updatePreviewDragSelection(previewDragPoint.x, previewDragPoint.y);
+    previewAutoScrollRaf = requestAnimationFrame(tickPreviewAutoScroll);
+  };
+  const schedulePreviewAutoScroll = () => {
+    if (!previewAutoScrollRaf) previewAutoScrollRaf = requestAnimationFrame(tickPreviewAutoScroll);
+  };
+  previewOut?.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (!previewInput || !previewEl) return;
+    const loc = locatePreviewOffset(e.clientX, e.clientY);
+    const pos = locatePreviewRawIndex(e.clientX, e.clientY);
+    if (!loc || pos == null) return;
+    e.preventDefault();
+    suppressPreviewClick = true;
+    previewInput.focus({ preventScroll: true });
+    previewInput.setSelectionRange(pos, pos);
+    scrollInputCaretIntoView(previewInput, pos);
+    schedulePreviewCaret();
+    previewDrag = {
+      pointerId: e.pointerId,
+      anchor: loc,
+      lastKey: '',
+      caretPos: pos,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY
+    };
+    previewDragPoint = { x: e.clientX, y: e.clientY };
+    try { previewOut.setPointerCapture(e.pointerId); } catch {}
+  });
+  previewOut?.addEventListener('pointermove', (e) => {
+    if (!previewDrag || e.pointerId !== previewDrag.pointerId) return;
+    previewDragPoint = { x: e.clientX, y: e.clientY };
+    if (!previewDrag.moved) {
+      if (Math.hypot(e.clientX - previewDrag.startX, e.clientY - previewDrag.startY) < 3) return;
+      previewDrag.moved = true;
+    }
+    if (e.cancelable) e.preventDefault();
+    updatePreviewDragSelection(e.clientX, e.clientY);
+    schedulePreviewAutoScroll();
+  });
+  const endPreviewDrag = (e) => {
+    if (!previewDrag || (e && e.pointerId !== previewDrag.pointerId)) return;
+    const drag = previewDrag;
+    previewDrag = null;
+    previewDragPoint = null;
+    stopPreviewAutoScroll();
+    try { previewOut.releasePointerCapture(drag.pointerId); } catch {}
+    if (e && e.type !== 'pointercancel' && !drag.moved && previewInput) {
+      previewInput.setSelectionRange(drag.caretPos, drag.caretPos);
+    }
+    schedulePreviewCaret();
+    setTimeout(() => { suppressPreviewClick = false; }, 0);
+  };
+  previewOut?.addEventListener('pointerup', endPreviewDrag);
+  previewOut?.addEventListener('pointercancel', endPreviewDrag);
   if (previewOut) {
     previewOut.addEventListener('scroll', scheduleFormatVScroll, { passive: true });
     if (vThumb && vTrack) {
@@ -4981,6 +5284,365 @@ let formatPanelController = null;
     pendingInsertInput = captureCardInput();
   });
 
+  // ---------- 选区格式包裹与冗余 § 代码合并 ----------
+  const FORMAT_STYLE_ORDER = {
+    java: ['l', 'o', 'n', 'm', 'k'],
+    bedrock: ['l', 'o', 'N', 'M', 'k']
+  };
+  const FORMAT_JAVA_COLORS = '0123456789abcdef';
+  const FORMAT_BEDROCK_COLORS = '0123456789abcdefghijmnpqstuvw';
+
+  function classifyFormatCode(ch, ed) {
+    if (ch === 'r') return { kind: 'reset' };
+    if (ch === 'k') return { kind: 'style', key: 'k' };
+    if (ed === 'bedrock') {
+      if (FORMAT_BEDROCK_COLORS.includes(ch)) return { kind: 'color', key: ch };
+      if (ch === 'l' || ch === 'o') return { kind: 'style', key: ch };
+      if (ch === 'N' || ch === 'M') return { kind: 'style', key: ch };
+      return null;
+    }
+    if (FORMAT_JAVA_COLORS.includes(ch)) return { kind: 'color', key: ch };
+    if (ch === 'l' || ch === 'o') return { kind: 'style', key: ch };
+    if (ch === 'n' || ch === 'N') return { kind: 'style', key: 'n' };
+    if (ch === 'm' || ch === 'M') return { kind: 'style', key: 'm' };
+    return null;
+  }
+
+  function createDefaultFormatState() {
+    return { color: null, styles: new Set() };
+  }
+
+  function cloneFormatState(state) {
+    return { color: state.color, styles: new Set(state.styles) };
+  }
+
+  function isDecorationStyleKey(key) {
+    return key === 'n' || key === 'm' || key === 'N' || key === 'M';
+  }
+
+  function applyFormatCode(state, cls) {
+    if (!cls) return;
+    if (cls.kind === 'color') {
+      state.color = cls.key;
+      state.styles.clear(); // 颜色代码会重置所有样式
+    } else if (cls.kind === 'style') {
+      // mcfc 用 text-decoration 简写绘制下划线/删除线，后出现的会覆盖前一个
+      if (cls.key === 'n') state.styles.delete('m');
+      else if (cls.key === 'm') state.styles.delete('n');
+      else if (cls.key === 'N') state.styles.delete('M');
+      else if (cls.key === 'M') state.styles.delete('N');
+      state.styles.add(cls.key);
+    } else if (cls.kind === 'reset') {
+      state.color = null;
+      state.styles.clear();
+    }
+  }
+
+  function parseFormatState(text, ed) {
+    const state = createDefaultFormatState();
+    const tokens = tokenizeFormatText(text, ed, false);
+    for (const t of tokens) {
+      if (t.type === 'break') {
+        // 预览按行独立解析，换行后格式状态重置
+        state.color = null;
+        state.styles.clear();
+      } else if (t.type === 'code') {
+        applyFormatCode(state, t.cls);
+      }
+    }
+    return state;
+  }
+
+  function formatStateCodes(prev, target, ed) {
+    const order = FORMAT_STYLE_ORDER[ed] || FORMAT_STYLE_ORDER.java;
+    const targetStyles = order.filter(s => target.styles.has(s));
+    const prevStyles = order.filter(s => prev.styles.has(s));
+    const removed = prevStyles.some(s => !target.styles.has(s));
+    const out = [];
+    if (target.color === null) {
+      if (prev.color === null && !removed) {
+        for (const s of targetStyles) if (!prev.styles.has(s)) out.push('§' + s);
+        return out;
+      }
+      out.push('§r');
+      for (const s of targetStyles) out.push('§' + s);
+      return out;
+    }
+    if (prev.color === target.color && !removed) {
+      for (const s of targetStyles) if (!prev.styles.has(s)) out.push('§' + s);
+      return out;
+    }
+    out.push('§' + target.color);
+    for (const s of targetStyles) out.push('§' + s);
+    return out;
+  }
+
+  function formatStyleCodes(state, ed) {
+    const order = FORMAT_STYLE_ORDER[ed] || FORMAT_STYLE_ORDER.java;
+    const out = [];
+    for (const s of order) if (state.styles.has(s)) out.push('§' + s);
+    return out;
+  }
+
+  // 结尾 §r 复位后，从默认状态恢复后续文本原本应有效果的代码
+  function formatResetRestoreCodes(target, ed) {
+    const out = ['§r'];
+    if (target.color) out.push('§' + target.color);
+    for (const s of formatStyleCodes(target, ed)) out.push(s);
+    return out;
+  }
+
+  function tokenizeFormatText(text, ed, selected) {
+    // 先按预览规则解析转义（\n 换行、\\ 还原为反斜杠），再在每行内按 mcfc 规则配对 § 代码，
+    // 保证整理/插入后的预览视觉效果与解析器完全一致
+    const units = [];
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '\\' && i + 1 < text.length) {
+        const next = text[i + 1];
+        if (next === 'n') {
+          units.push({ type: 'break', raw: '\\n' });
+          i += 2;
+          continue;
+        }
+        if (next === '\\') {
+          units.push({ type: 'char', ch: '\\', raw: '\\\\' });
+          i += 2;
+          continue;
+        }
+        units.push({ type: 'char', ch: '\\', raw: '\\' });
+        i++;
+        continue;
+      }
+      if (ch === '\r' || ch === '\n') {
+        let raw = ch;
+        let len = 1;
+        if (ch === '\r' && text[i + 1] === '\n') {
+          raw = '\r\n';
+          len = 2;
+        }
+        units.push({ type: 'break', raw });
+        i += len;
+        continue;
+      }
+      units.push({ type: 'char', ch, raw: ch });
+      i++;
+    }
+
+    const tokens = [];
+    let textRaw = '';
+    const flushText = () => {
+      if (textRaw) {
+        tokens.push({ type: 'text', raw: textRaw, selected });
+        textRaw = '';
+      }
+    };
+    let ui = 0;
+    while (ui < units.length) {
+      const u = units[ui];
+      if (u.type === 'break') {
+        flushText();
+        tokens.push({ type: 'break', raw: u.raw, selected });
+        ui++;
+        continue;
+      }
+      if (u.ch === '§' && ui + 1 < units.length && units[ui + 1].type === 'char') {
+        flushText();
+        const next = units[ui + 1];
+        const cls = classifyFormatCode(next.ch, ed) || { kind: 'unknown' };
+        tokens.push({ type: 'code', ch: next.ch, cls, raw: u.raw + next.raw, selected });
+        ui += 2;
+        continue;
+      }
+      // 可见反斜杠统一规范为 \\ 转义，避免与相邻字符拼成新的 \n / \\ 转义序列
+      textRaw += u.ch === '\\' ? '\\\\' : u.raw;
+      ui++;
+    }
+    flushText();
+    return tokens;
+  }
+
+  // 合并连续且无实际效果的 § 代码，并把保护性 §r 及还原代码规整为最短形式
+  function normalizeFormatTokens(tokens, ed) {
+    const out = [];
+    let state = createDefaultFormatState();
+    let i = 0;
+    while (i < tokens.length) {
+      const tok = tokens[i];
+      if (tok.type === 'text') {
+        out.push(tok);
+        i++;
+        continue;
+      }
+      if (tok.type === 'break') {
+        out.push(tok);
+        // 预览逐行解析，换行后重置格式状态
+        state = createDefaultFormatState();
+        i++;
+        continue;
+      }
+      const run = [];
+      while (i < tokens.length && tokens[i].type === 'code') {
+        run.push(tokens[i]);
+        i++;
+      }
+      if (!run.length) continue;
+      const hasProtectedReset = run.some(t => t.protectedReset);
+      const nextState = cloneFormatState(state);
+      for (const t of run) applyFormatCode(nextState, t.cls);
+      const prevIsDefault = state.color === null && state.styles.size === 0;
+      // 前面没有任何生效格式时，§r 没有可重置的效果，直接省去，只保留恢复目标状态所需的代码
+      const codes = hasProtectedReset && !prevIsDefault
+        ? formatResetRestoreCodes(nextState, ed)
+        : formatStateCodes(state, nextState, ed);
+      const allSelected = run.every(t => t.selected);
+      for (const c of codes) {
+        const ch = c.charAt(1);
+        out.push({ type: 'code', ch, cls: classifyFormatCode(ch, ed), selected: allSelected });
+      }
+      state = nextState;
+    }
+    return out;
+  }
+
+  // 整理格式：合并全部冗余 § 代码并过滤结尾多余的 §r
+  function tidyFormatValue(value) {
+    const tokens = tokenizeFormatText(value, edition, false);
+    const normalized = normalizeFormatTokens(tokens, edition);
+    while (normalized.length) {
+      const last = normalized[normalized.length - 1];
+      if (last.type === 'code' && last.ch === 'r') normalized.pop();
+      else break;
+    }
+    return normalized.map(t => (t.type === 'code' ? '§' + t.ch : t.raw)).join('');
+  }
+
+  normalizeBtn?.addEventListener('click', () => {
+    if (!previewInput) return;
+    const next = tidyFormatValue(previewInput.value);
+    if (next === previewInput.value) {
+      showToast('无需整理格式', 'info');
+      return;
+    }
+    previewInput.value = next;
+    try { previewInput.setSelectionRange(next.length, next.length); } catch (e) {}
+    previewInput.dispatchEvent(new Event('input', { bubbles: true }));
+    showToast('已整理格式', 'success');
+  });
+  inputCopyBtn?.addEventListener('click', () => {
+    const value = previewInput ? previewInput.value : '';
+    if (!value) {
+      showToast('没有可复制的内容', 'info');
+      return;
+    }
+    copyCodeEditorText(value)
+      .then(() => showToast('已复制到剪贴板', 'success'))
+      .catch(() => showToast('复制失败', 'error'));
+  });
+
+  // 选中文字时：开头插入所选代码，结尾插入 §r，并在 §r 后还原后续文本原有格式
+  function insertCodeWithSelection(target, code, start, end) {
+    const ed = edition;
+    const value = target.value;
+    const prefix = value.slice(0, start);
+    const selectedText = value.slice(start, end);
+    const suffix = value.slice(end);
+    const activeAfter = parseFormatState(value.slice(0, end), ed);
+
+    const tokens = [];
+    tokens.push(...tokenizeFormatText(prefix, ed, false));
+    const codeCh = code.charAt(1);
+    const clickedCls = classifyFormatCode(codeCh, ed);
+    // 插入颜色代码时保留当前位置已有的样式，避免颜色重置粗体/斜体等格式
+    const insertedCodeChars = [codeCh];
+    if (clickedCls && clickedCls.kind === 'color') {
+      const activeBefore = parseFormatState(prefix, ed);
+      for (const sc of formatStyleCodes(activeBefore, ed)) insertedCodeChars.push(sc.charAt(1));
+    }
+    for (const ch of insertedCodeChars) {
+      tokens.push({ type: 'code', ch, cls: classifyFormatCode(ch, ed), selected: false });
+    }
+    // 点击 §r 且存在选区时，直接清除选区内所有格式代码，实现整段重置
+    const isResetClick = clickedCls && clickedCls.kind === 'reset';
+    let selectedTokens = tokenizeFormatText(selectedText, ed, true);
+    if (isResetClick) {
+      selectedTokens = selectedTokens.filter(t => t.type !== 'code');
+    } else if (clickedCls && clickedCls.kind === 'color') {
+      // 对选区应用颜色时，统一替换选区内已有的颜色代码，避免旧颜色覆盖新颜色
+      selectedTokens = selectedTokens.map(t => (
+        t.type === 'code' && t.cls && t.cls.kind === 'color'
+          ? { type: 'code', ch: codeCh, cls: clickedCls, selected: true }
+          : t
+      ));
+    } else if (clickedCls && clickedCls.kind === 'style') {
+      // 对选区应用样式时，选区内颜色代码会重置样式，在其后补回所选样式码；
+      // 下划线/删除线会互相覆盖，同时替换选区内已有的装饰样式码
+      const decorationClick = isDecorationStyleKey(clickedCls.key);
+      const expanded = [];
+      for (const t of selectedTokens) {
+        if (t.type === 'code' && t.cls) {
+          if (t.cls.kind === 'color') {
+            expanded.push(t);
+            expanded.push({ type: 'code', ch: codeCh, cls: clickedCls, selected: true });
+            continue;
+          }
+          if (decorationClick && t.cls.kind === 'style' && isDecorationStyleKey(t.cls.key)) {
+            expanded.push({ type: 'code', ch: codeCh, cls: clickedCls, selected: true });
+            continue;
+          }
+        }
+        expanded.push(t);
+      }
+      selectedTokens = expanded;
+    }
+    // 选区内包含 §r 时，在其后补回所选的格式代码，保证选区后半段仍保持所选效果；
+    // 补回后同样参与冗余合并，若与 §r 前状态一致则整段一并过滤
+    for (const t of selectedTokens) {
+      tokens.push(t);
+      if (t.type === 'code' && t.cls && t.cls.kind === 'reset') {
+        tokens.push({ type: 'code', ch: codeCh, cls: clickedCls, selected: true });
+      }
+    }
+    tokens.push({ type: 'code', ch: 'r', cls: { kind: 'reset' }, selected: false, protectedReset: true });
+    if (suffix.length) {
+      const order = FORMAT_STYLE_ORDER[ed] || FORMAT_STYLE_ORDER.java;
+      const restoreCodes = [];
+      if (activeAfter.color) restoreCodes.push('§' + activeAfter.color);
+      for (const s of order) if (activeAfter.styles.has(s)) restoreCodes.push('§' + s);
+      for (const rc of restoreCodes) {
+        const ch = rc.charAt(1);
+        tokens.push({ type: 'code', ch, cls: classifyFormatCode(ch, ed), selected: false });
+      }
+    }
+    tokens.push(...tokenizeFormatText(suffix, ed, false));
+
+    const normalized = normalizeFormatTokens(tokens, ed);
+    // 过滤结果末尾多余的 §r
+    while (normalized.length) {
+      const last = normalized[normalized.length - 1];
+      if (last.type === 'code' && last.ch === 'r') normalized.pop();
+      else break;
+    }
+    let result = '';
+    let newStart = -1;
+    let newEnd = -1;
+    for (const t of normalized) {
+      const raw = t.type === 'code' ? '§' + t.ch : t.raw;
+      if (t.selected) {
+        if (newStart < 0) newStart = result.length;
+        newEnd = result.length + raw.length;
+      }
+      result += raw;
+    }
+    if (newStart < 0) {
+      newStart = newEnd = Math.min(result.length, start + code.length);
+    }
+    target.value = result;
+    target.setSelectionRange(newStart, newEnd, 'forward');
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   function insertCodeAtFocusedInput(code) {
     const active = document.activeElement;
     const target = isSingleLineTextInput(active) ? active : pendingInsertInput;
@@ -4990,8 +5652,20 @@ let formatPanelController = null;
     const start = target.selectionStart ?? target.value.length;
     const end = target.selectionEnd ?? start;
     if (active !== target) target.focus({ preventScroll: true });
-    target.setRangeText(code, start, end, 'end');
-    target.dispatchEvent(new Event('input', { bubbles: true }));
+    if (end > start) {
+      insertCodeWithSelection(target, code, start, end);
+    } else {
+      // 非选区插入颜色时同样保留光标前已有的样式
+      let insertText = code;
+      const codeCh = code.charAt(1);
+      const cls = classifyFormatCode(codeCh, edition);
+      if (cls && cls.kind === 'color') {
+        const activeBefore = parseFormatState(target.value.slice(0, start), edition);
+        insertText += formatStyleCodes(activeBefore, edition).join('');
+      }
+      target.setRangeText(insertText, start, end, 'end');
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     return true;
   }
 
@@ -5002,8 +5676,12 @@ let formatPanelController = null;
     if (!code) return;
     const inserted = insertCodeAtFocusedInput(code);
     pendingInsertInput = null;
+    if (inserted) {
+      showToast(`已插入 ${code}`, 'success');
+      return;
+    }
     copyCodeEditorText(code)
-      .then(() => showToast(inserted ? `已复制并插入 ${code}` : `已复制 ${code}`, 'success'))
+      .then(() => showToast(`已复制 ${code}`, 'success'))
       .catch(() => showToast('复制失败', 'error'));
   });
   switchBtn?.addEventListener('click', (e) => {
@@ -7705,6 +8383,7 @@ new ResizeObserver(syncFooterHeight).observe(document.getElementById('site-foote
 const visualViewport = window.visualViewport;
 let keyboardInset = -1;
 let keyboardGap = -1;
+let keyboardVisibleH = -1;
 // 键盘未弹出时的可视高度基准，键盘弹出后不再更新，用于计算遮挡高度
 let viewportBaseline = window.innerHeight;
 let baselineTimer = 0;
@@ -7721,6 +8400,7 @@ function syncKeyboardInset() {
   const keyboardOpen = isEditableFocused() && visualViewport.scale <= 1.01;
   let inset = 0;
   let gap = 0;
+  const visibleH = Math.round(visualViewport.height);
   if (keyboardOpen) {
     // 重新聚焦时取消待执行的基准更新，避免误用键盘压缩后的高度
     clearTimeout(baselineTimer);
@@ -7745,13 +8425,16 @@ function syncKeyboardInset() {
       viewportBaseline = Math.max(window.innerHeight, v);
     }, 300);
   }
-  if (inset === keyboardInset && gap === keyboardGap) return;
+  if (inset === keyboardInset && gap === keyboardGap && visibleH === keyboardVisibleH) return;
   keyboardInset = inset;
   keyboardGap = gap;
+  keyboardVisibleH = visibleH;
   const root = document.documentElement;
   root.classList.toggle('keyboard-open', inset > 0);
   root.style.setProperty('--keyboard-inset', inset + 'px');
   root.style.setProperty('--keyboard-gap', gap + 'px');
+  // 当前可视视口高度（键盘上方区域）：供格式代码面板限制高度，始终落在可视区域内
+  root.style.setProperty('--keyboard-visible-h', visibleH + 'px');
 }
 
 if (visualViewport) {
