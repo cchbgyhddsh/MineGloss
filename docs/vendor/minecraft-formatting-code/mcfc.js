@@ -181,7 +181,10 @@ function parseMinecraftText(text, defaultColor) {
     const styles = mcfcEdition === 'bedrock' ? bedrockStyleMap : javaStyleMap;
     let currentColor = `color: ${defaultColor};`;
     let strokeColor = getStrokeColor(defaultColor);
-    let currentStyles = '';
+    let bold = false;
+    let italic = false;
+    let underline = false;
+    let lineThrough = false;
     let obfuscated = false;
 
     for (let i = 0; i < text.length; i++) {
@@ -191,20 +194,26 @@ function parseMinecraftText(text, defaultColor) {
                 const hex = colors[code];
                 strokeColor = getStrokeColor(hex);
                 currentColor = `color: ${hex};`;
-                currentStyles = ''; // 颜色代码重置所有样式
+                // 颜色代码重置所有样式
+                bold = false;
+                italic = false;
+                underline = false;
+                lineThrough = false;
                 obfuscated = false; // 颜色代码重置乱码状态
             } else if (styles[code]) {
-                // 设置下划线和删除线的颜色(与描边颜色相同)
-                if (code === 'M' || code === 'N' || code === 'm' || code === 'n') {
-                    currentStyles += styles[code] + `text-decoration-color: ${parseColorToHexCached(defaultColor)};`;
-                } else {
-                    currentStyles += styles[code];
-                }
+                // 下划线与删除线可同时生效
+                if (code === 'l') bold = true;
+                else if (code === 'o') italic = true;
+                else if (code === 'm' || code === 'M') lineThrough = true;
+                else if (code === 'n' || code === 'N') underline = true;
             } else if (code === 'r') {
                 // 重置样式
                 currentColor = `color: ${defaultColor};`;
                 strokeColor = getStrokeColor(defaultColor);
-                currentStyles = '';
+                bold = false;
+                italic = false;
+                underline = false;
+                lineThrough = false;
                 obfuscated = false;
             } else if (code === 'k') {
                 // 启用乱码
@@ -226,7 +235,16 @@ function parseMinecraftText(text, defaultColor) {
         const innerSpan = document.createElement('span');
 
         outerSpan.style.cssText = `paint-order: stroke; -webkit-text-stroke: 0.03em ${strokeColor}; display: inline-block;`;
-        innerSpan.style.cssText = currentColor + currentStyles;
+        let stylesCss = '';
+        if (bold) stylesCss += 'font-weight: bold;';
+        if (italic) stylesCss += 'font-style: italic;';
+        if (underline || lineThrough) {
+            const lines = [];
+            if (underline) lines.push('underline');
+            if (lineThrough) lines.push('line-through');
+            stylesCss += `text-decoration-line: ${lines.join(' ')}; text-decoration-color: ${parseColorToHexCached(defaultColor)};`;
+        }
+        innerSpan.style.cssText = currentColor + stylesCss;
 
         if (obfuscated) {
             const widthClass = getCharWidthClass(text[i]);

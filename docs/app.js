@@ -5316,21 +5316,12 @@ let formatPanelController = null;
     return { color: state.color, styles: new Set(state.styles) };
   }
 
-  function isDecorationStyleKey(key) {
-    return key === 'n' || key === 'm' || key === 'N' || key === 'M';
-  }
-
   function applyFormatCode(state, cls) {
     if (!cls) return;
     if (cls.kind === 'color') {
       state.color = cls.key;
       state.styles.clear(); // 颜色代码会重置所有样式
     } else if (cls.kind === 'style') {
-      // mcfc 用 text-decoration 简写绘制下划线/删除线，后出现的会覆盖前一个
-      if (cls.key === 'n') state.styles.delete('m');
-      else if (cls.key === 'm') state.styles.delete('n');
-      else if (cls.key === 'N') state.styles.delete('M');
-      else if (cls.key === 'M') state.styles.delete('N');
       state.styles.add(cls.key);
     } else if (cls.kind === 'reset') {
       state.color = null;
@@ -5576,23 +5567,13 @@ let formatPanelController = null;
           : t
       ));
     } else if (clickedCls && clickedCls.kind === 'style') {
-      // 对选区应用样式时，选区内颜色代码会重置样式，在其后补回所选样式码；
-      // 下划线/删除线会互相覆盖，同时替换选区内已有的装饰样式码
-      const decorationClick = isDecorationStyleKey(clickedCls.key);
+      // 对选区应用样式时，选区内颜色代码会重置样式，在其后补回所选样式码
       const expanded = [];
       for (const t of selectedTokens) {
-        if (t.type === 'code' && t.cls) {
-          if (t.cls.kind === 'color') {
-            expanded.push(t);
-            expanded.push({ type: 'code', ch: codeCh, cls: clickedCls, selected: true });
-            continue;
-          }
-          if (decorationClick && t.cls.kind === 'style' && isDecorationStyleKey(t.cls.key)) {
-            expanded.push({ type: 'code', ch: codeCh, cls: clickedCls, selected: true });
-            continue;
-          }
-        }
         expanded.push(t);
+        if (t.type === 'code' && t.cls && t.cls.kind === 'color') {
+          expanded.push({ type: 'code', ch: codeCh, cls: clickedCls, selected: true });
+        }
       }
       selectedTokens = expanded;
     }
@@ -5655,15 +5636,36 @@ let formatPanelController = null;
     if (end > start) {
       insertCodeWithSelection(target, code, start, end);
     } else {
-      // 非选区插入颜色时同样保留光标前已有的样式
-      let insertText = code;
+      // 非选区插入同样走格式整理：相邻颜色标签只保留最后一个，并合并冗余代码
+      const ed = edition;
+      const value = target.value;
+      const prefixTokens = tokenizeFormatText(value.slice(0, start), ed, false);
+      const suffixTokens = tokenizeFormatText(value.slice(start), ed, false);
+      for (const t of suffixTokens) t.fromSuffix = true;
       const codeCh = code.charAt(1);
-      const cls = classifyFormatCode(codeCh, edition);
+      const cls = classifyFormatCode(codeCh, ed);
+      const insertedChars = [codeCh];
+      // 插入颜色时保留光标前已有样式
       if (cls && cls.kind === 'color') {
-        const activeBefore = parseFormatState(target.value.slice(0, start), edition);
-        insertText += formatStyleCodes(activeBefore, edition).join('');
+        const activeBefore = parseFormatState(value.slice(0, start), ed);
+        for (const sc of formatStyleCodes(activeBefore, ed)) insertedChars.push(sc.charAt(1));
       }
-      target.setRangeText(insertText, start, end, 'end');
+      const tokens = prefixTokens;
+      for (const ch of insertedChars) {
+        tokens.push({ type: 'code', ch, cls: classifyFormatCode(ch, ed), selected: false });
+      }
+      tokens.push(...suffixTokens);
+      const normalized = normalizeFormatTokens(tokens, ed);
+      let result = '';
+      let caret = -1;
+      for (const t of normalized) {
+        const raw = t.type === 'code' ? '§' + t.ch : t.raw;
+        if (caret < 0 && t.fromSuffix && t.type !== 'code') caret = result.length;
+        result += raw;
+      }
+      if (caret < 0) caret = result.length;
+      target.value = result;
+      target.setSelectionRange(caret, caret);
       target.dispatchEvent(new Event('input', { bubbles: true }));
     }
     return true;
