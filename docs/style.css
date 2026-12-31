@@ -142,8 +142,8 @@
   --icon-group-border: rgba(255, 255, 255, 0.12);
   --icon-group-sep: rgba(255, 255, 255, 0.18);
   --icon-btn-hover-bg: rgba(255, 255, 255, 0.12);
-  /* 窄屏悬浮图标组的毛玻璃底色，与右下角悬浮按钮保持一致 */
-  --icon-group-float-bg: rgba(32, 32, 32, 0.72);
+  /* 窄屏悬浮图标组底色（不透明） */
+  --icon-group-float-bg: #202020;
   --icon-group-float-border: rgba(255, 255, 255, 0.22);
 
   /* 像素字体栈单独抽出：品牌标题不受字体切换影响 */
@@ -543,32 +543,6 @@ html[data-theme="dark"] .top-link--github:active { color: #ffffff; }
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-
-/* 收起/展开顶部工具栏（仅窄屏显示） */
-.topbar-toggle {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  --px-w: 2px;
-  --px-border: var(--border-light);
-  --px-fill: var(--panel-2);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.08),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.35);
-  color: var(--accent-deep);
-}
-.topbar-toggle svg {
-  width: 16px;
-  height: 16px;
-}
-/* 展开状态显示向上箭头，收起后切换为列表搜索图标 */
-.topbar-toggle .icon-arrow { display: block; }
-.topbar-toggle .icon-list-search { display: none; }
-#top-bar.collapsed .topbar-toggle .icon-arrow { display: none; }
-#top-bar.collapsed .topbar-toggle .icon-list-search { display: block; }
 
 /* 已选改动标题行：左侧标题，右侧共计条数 */
 .changes-head {
@@ -3833,7 +3807,7 @@ html.code-fullscreen-open {
   .brand-logo { width: 30px; height: 30px; }
   .brand-name { font-size: 1.12rem; letter-spacing: 0.5px; }
   .brand-sub { margin-top: 0.08rem; font-size: 0.82rem; letter-spacing: 2px; }
-  /* 顶部改为 3 行：标题 + 文件/提交/下载 + 折叠按钮、搜索框、两个选择框；
+  /* 顶部改为 3 行：标题 + 操作按钮、搜索框、两个选择框；
      图标组在中窄屏悬浮在页脚上方。标题行不换行，宽度不足时由脚本隐藏品牌文字 */
   .top-bar-row {
     align-items: center;
@@ -3844,19 +3818,6 @@ html.code-fullscreen-open {
   }
   /* 标题行宽度不足时隐藏品牌文字，仅保留 Logo */
   #top-bar.brand-text-hidden .brand-text { display: none; }
-  /* 展开 / 收起工具栏按钮：放在 Logo 左侧，去掉边框与底色，尺寸与 Logo 接近，颜色与图标文字标签一致 */
-  .topbar-toggle {
-    display: inline-flex;
-    order: -1;
-    width: 30px;
-    height: 30px;
-    margin-left: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-dim);
-  }
-  .topbar-toggle svg { width: 24px; height: 24px; }
   /* 窄屏：图标组挂载在页脚内，绝对定位于页脚上方并水平居中，
      位移完全由页脚高度动画驱动，不再叠加自身位移动画，避免与页脚动画不同步 */
   .top-links {
@@ -3869,11 +3830,9 @@ html.code-fullscreen-open {
     margin-left: 0;
     padding: 0.15rem;
     border-radius: 8px;
-    /* 悬浮底色与右下角悬浮按钮保持同样的半透明毛玻璃质感 */
+    /* 悬浮底色使用不透明纯色，避免透出下方内容 */
     background: var(--icon-group-float-bg);
     border-color: var(--icon-group-float-border);
-    -webkit-backdrop-filter: blur(12px) saturate(130%);
-    backdrop-filter: blur(12px) saturate(130%);
     transition:
       opacity 0.28s ease,
       visibility 0s linear 0s;
@@ -3891,7 +3850,7 @@ html.code-fullscreen-open {
   .top-link--bilibili svg { width: 19px; height: 19px; }
   .top-links-sep { margin: 0 0.08rem; }
 
-  /* 文件 / 提交 / 下载与折叠按钮同处标题行并整体右对齐，按钮在折叠按钮左侧 */
+  /* 文件 / 提交 / 下载按钮位于标题行右侧 */
   .top-actions {
     order: 2;
     flex: none;
@@ -4435,7 +4394,7 @@ html[data-theme="light"] {
   --icon-group-border: #e4e1d9;
   --icon-group-sep: #d9d5cb;
   --icon-btn-hover-bg: rgba(0, 0, 0, 0.07);
-  --icon-group-float-bg: rgba(247, 243, 235, 0.72);
+  --icon-group-float-bg: #f7f3eb;
   --icon-group-float-border: rgba(160, 150, 128, 0.5);
 }
 
@@ -4466,11 +4425,6 @@ html[data-theme="light"] .auto-panel-head h3,
 html[data-theme="light"] .modal h3 { text-shadow: none; }
 
 /* 按钮与交互色块保持原配色，仅去掉折角 */
-html[data-theme="light"] .topbar-toggle {
-  --px-inset:
-    inset -2px -2px 0 rgba(120, 100, 70, 0.12),
-    inset 2px 2px 0 rgba(255, 255, 255, 0.6);
-}
 html[data-theme="light"] ore-button { --ore-color-focus-ring: #4a4438; }
 html[data-theme="light"] .cs-option:hover,
 html[data-theme="light"] .ms-option:hover,
