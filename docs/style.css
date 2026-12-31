@@ -137,6 +137,12 @@
   --scrollbar-thumb: #4c4c4c;
   --scrollbar-thumb-hover: #666666;
 
+  /* 顶部图标组：主题 / 字体 / GitHub / Bilibili 共用的浅色圆角框 */
+  --icon-group-bg: rgba(255, 255, 255, 0.07);
+  --icon-group-border: rgba(255, 255, 255, 0.12);
+  --icon-group-sep: rgba(255, 255, 255, 0.18);
+  --icon-btn-hover-bg: rgba(255, 255, 255, 0.12);
+
   /* 像素字体栈单独抽出：品牌标题不受字体切换影响 */
   --font-pixel: "PoxiaoPixel", "Zpix", "SimSun-ExtB", "Microsoft YaHei", monospace;
   --font-base: var(--font-pixel);
@@ -445,28 +451,57 @@ body::before {
     0 1px 0 rgba(0, 0, 0, 0.7);
 }
 
-/* 社交图标：宽屏贴着「已选 x 条」左侧，窄屏在折叠按钮左侧 */
+/* 顶部图标组：主题 / 字体 / GitHub / Bilibili 共用浅色圆角框 */
 .top-links {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.15rem;
   margin-left: auto;
+  padding: 0.2rem 0.25rem;
+  border-radius: 10px;
+  border: var(--line-thin) solid var(--icon-group-border);
+  background: var(--icon-group-bg);
 }
 
-.top-link {
+.top-link,
+.top-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   /* 与搜索框边框同色，弱化图标存在感 */
   color: var(--border-light);
-  transition: color 0.12s ease;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
-.top-link svg {
+.top-link svg,
+.top-icon-btn svg {
   display: block;
   width: 20px;
   height: 20px;
+}
+/* 主题 / 字体按钮：图标右侧带文字说明，宽度自适应；颜色比站外链接图标更醒目 */
+.top-icon-btn {
+  width: auto;
+  padding: 0 0.32rem 0 0.22rem;
+  gap: 0.22rem;
+  color: var(--text-dim);
+}
+.top-icon-label {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+/* 像素图标本身较密，仅缩小视觉尺寸，占位宽度保持与其他图标一致 */
+#font-btn .icon-pixel {
+  transform: scale(0.76);
+  transform-origin: center;
 }
 /* Bilibili 图标笔画更细，略放大一点与 GitHub 视觉等大 */
 .top-link--bilibili svg {
@@ -481,6 +516,20 @@ body::before {
 /* 深色主题下 GitHub 品牌黑几乎不可见，改用白色 */
 html[data-theme="dark"] .top-link--github:hover,
 html[data-theme="dark"] .top-link--github:active { color: #ffffff; }
+/* 主题 / 字体按钮：悬停高亮底色，对应参考图中带圆角底块的选中态 */
+.top-icon-btn:hover,
+.top-icon-btn:active {
+  color: var(--text);
+  background: var(--icon-btn-hover-bg);
+}
+/* 外观设置与站外链接之间的分隔线 */
+.top-links-sep {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 0.2rem;
+  background: var(--icon-group-sep);
+}
 
 .top-actions { display: block; }
 
@@ -515,14 +564,22 @@ html[data-theme="dark"] .top-link--github:active { color: #ffffff; }
 }
 #top-bar.collapsed .topbar-toggle svg { transform: rotate(180deg); }
 
-.selected-info {
-  color: var(--text-dim);
-  font-size: 0.85rem;
-  white-space: nowrap;
-  padding: 0 0.15rem;
+/* 已选改动标题行：左侧标题，右侧共计条数 */
+.changes-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: calc(0.85rem + var(--px-w)) calc(0.85rem + var(--px-w)) 0.6rem;
 }
-
-.selected-info #selected-count {
+.changes-count {
+  flex: none;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.changes-count #selected-count {
   color: var(--accent-deep);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1098,9 +1155,7 @@ main {
 #changes-panel.px-box::after { inset: var(--px-w); }
 
 #changes-panel h2 {
-  flex: none;
   margin: 0;
-  padding: calc(0.85rem + var(--px-w)) calc(0.85rem + var(--px-w)) 0.6rem;
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--accent-deep);
@@ -2309,15 +2364,14 @@ html.keyboard-open .auto-panel {
   min-height: 0;
 }
 /* ---------- 下载资源包弹窗 ---------- */
+/* 取消折叠：设置与规则用 OreUI Toggles 切换，弹窗整体加宽 */
 .download-modal {
-  max-width: 420px;
+  max-width: 560px;
   max-height: calc(100vh - 2.5rem);
   max-height: calc(100dvh - 2.5rem);
   display: flex;
   flex-direction: column;
-  transition: max-width 0.18s ease;
 }
-.download-modal.is-advanced { max-width: 600px; }
 .download-head {
   flex: none;
   display: flex;
@@ -2327,55 +2381,68 @@ html.keyboard-open .auto-panel {
   margin-bottom: 0.85rem;
 }
 .download-head h3 { margin: 0; }
-/* 内容区：高度不够时在弹窗内部滚动，标题与底部按钮保持可见 */
+/* OreUI Toggles：右上角切换设置页与规则页，字号与边框色跟其它按钮一致 */
+.download-pane-toggles {
+  --ore-size-unit: 1.25px;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+}
+.download-pane-toggles ore-tab-button {
+  --ore-button-font-family: var(--font-base);
+  --ore-button-font-size: 0.85rem;
+  min-width: 72px;
+}
+html[data-theme="dark"] .download-pane-toggles ore-tab-button[palette="toggle"] {
+  --ore-button-border: var(--ore-color-gray-50);
+}
+html[data-theme="dark"] .download-pane-toggles ore-tab-button[palette="toggle"][selected] {
+  --ore-button-border: var(--ore-color-green-30);
+}
+html[data-theme="light"] .download-pane-toggles ore-tab-button[palette="toggle"] {
+  --ore-button-border: #9a917f;
+}
+html[data-theme="light"] .download-pane-toggles ore-tab-button[palette="toggle"][selected] {
+  --ore-button-border: #3f6a3f;
+}
+/* 内容区：固定高度避免切换页面时弹窗高度跳动，空间不足时各页内部纵向滚动 */
 .download-body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  height: 27rem;
+  display: flex;
+  overflow: hidden;
+}
+.download-pane {
+  flex: 1 1 0%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.download-pane[hidden] { display: none; }
+.download-pane-form {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
-.download-body::-webkit-scrollbar { display: none; }
-.download-advanced-btn {
-  --px-w: 2px;
-  --px-border: var(--border-light);
-  --px-fill: var(--panel-2);
-  --px-inset:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.08),
-    inset -2px -2px 0 rgba(0, 0, 0, 0.35);
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.3rem 0.6rem;
-  color: #000000;
-  font: inherit;
-  font-size: 0.78rem;
-  line-height: 1.25;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: filter 0.12s ease, color 0.15s ease;
-}
-html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
-.download-advanced-btn:hover { filter: brightness(1.08); }
-.download-advanced-btn:active { filter: brightness(0.94); }
-.download-advanced-arrow {
-  flex: none;
-  width: 0.85rem;
-  height: 0.85rem;
-  display: block;
-  transition: transform 0.15s ease;
-}
-.download-advanced-btn[aria-expanded="true"] .download-advanced-arrow { transform: rotate(180deg); }
-.download-advanced {
-  flex: 1 1 auto;
-  min-height: 0;
+.download-pane-form::-webkit-scrollbar { display: none; }
+.download-pane-rules {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
-.download-advanced[hidden] { display: none; }
+.download-pane-rules .rule-section {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-bottom: 0;
+}
+.download-pane-rules .rule-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
 .rule-section {
   flex: 1 1 auto;
   min-height: 0;
@@ -2470,6 +2537,62 @@ html[data-theme="dark"] .download-advanced-btn { color: var(--text); }
   font-size: 0.74rem;
   line-height: 1.4;
   color: var(--text-faint);
+}
+/* 资源包预览：边框与底色沿用输入框样式，未上传图标时显示默认图标 */
+.download-preview-field {
+  display: block;
+  margin-bottom: 0.7rem;
+}
+.pack-preview {
+  --px-w: var(--line-main);
+  --px-border: var(--border-light);
+  --px-fill: var(--control-bg);
+  --px-inset: var(--control-inset);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.4rem;
+  overflow: hidden;
+}
+.pack-preview-icon {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  display: block;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.pack-preview-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+.pack-preview-title,
+.pack-preview-desc {
+  font-family: "Minecraft Seven", var(--font-base);
+  overflow-wrap: anywhere;
+}
+.pack-preview-title {
+  font-size: 0.95rem;
+  line-height: 1.3;
+  color: var(--text);
+}
+.pack-preview-desc {
+  font-size: 0.8rem;
+  line-height: 1.35;
+  /* 描述固定占据两行高度，超出两行由脚本截断并补省略号 */
+  height: 2.7em;
+  overflow: hidden;
+  color: var(--text-dim);
+}
+.pack-preview-title.is-placeholder,
+.pack-preview-desc.is-placeholder { opacity: 0.55; }
+.pack-preview-desc-line {
+  display: block;
+  min-height: 1.35em;
 }
 /* 图标裁剪弹窗：层级高于覆盖式滚动条，避免滚动条压在裁剪页面上 */
 #icon-crop-modal { z-index: 119; }
@@ -2654,6 +2777,11 @@ html[data-theme="light"] .icon-crop-slider {
   overscroll-behavior: contain;
   scrollbar-width: none;
   z-index: 70;
+}
+/* 下方空间不足时向上展开，避免被内容区裁切 */
+.lang-menu.open-up {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 .lang-menu[hidden] { display: none; }
 .lang-menu::-webkit-scrollbar { display: none; }
@@ -3696,8 +3824,6 @@ html.code-fullscreen-open {
   .brand-logo { width: 30px; height: 30px; }
   .brand-name { font-size: 1.12rem; letter-spacing: 0.5px; }
   .brand-sub { margin-top: 0.08rem; font-size: 0.82rem; letter-spacing: 2px; }
-  .selected-info { font-size: 0.78rem; }
-
   /* 顶部改为 4 行：标题、提交/下载、搜索框、两个选择框 */
   .top-bar-row {
     align-items: center;
@@ -3712,10 +3838,19 @@ html.code-fullscreen-open {
     margin-left: 0;
   }
   .topbar-toggle svg { width: 14px; height: 14px; }
-  .top-links { gap: 0.3rem; }
-  .top-link { width: 26px; height: 26px; }
-  .top-link svg { width: 19px; height: 19px; }
-  .top-link--bilibili svg { width: 20px; height: 20px; }
+  .top-links { gap: 0.1rem; padding: 0.15rem 0.2rem; border-radius: 8px; }
+  .top-link { width: 24px; height: 24px; }
+  .top-link svg,
+  .top-icon-btn svg { width: 18px; height: 18px; }
+  .top-icon-btn {
+    height: 24px;
+    padding: 0 0.22rem 0 0.15rem;
+    gap: 0.15rem;
+  }
+  .top-icon-label { font-size: 0.66rem; }
+  #font-btn .icon-pixel { transform: scale(0.72); }
+  .top-link--bilibili svg { width: 19px; height: 19px; }
+  .top-links-sep { margin: 0 0.1rem; }
 
   .top-actions {
     flex: 0 0 100%;
@@ -3993,8 +4128,9 @@ html.code-fullscreen-open {
     --ore-button-font-size: 0.78rem;
     text-align: center;
   }
-  /* 下载弹窗：窄屏内边距与文件弹窗一致，高级规则列表缩短高度 */
+  /* 下载弹窗：窄屏内边距与文件弹窗一致 */
   .download-modal { padding: 1rem 0.9rem 0.9rem; }
+  .download-pane-toggles ore-tab-button { --ore-button-font-size: 0.78rem; }
   .download-actions { gap: 0.4rem; }
   .download-actions .modal-cancel,
   .download-actions .modal-confirm {
@@ -4005,7 +4141,6 @@ html.code-fullscreen-open {
   .edition-switch { width: 120px; }
   .edition-switch .file-mode-knob { width: 60px; }
   .edition-switch[data-mode="bedrock"] .file-mode-knob { transform: translateX(60px); }
-  .rule-list { max-height: 9rem; }
 }
 
 /* ---------- 右上角消息提示（替代原生 alert） ---------- */
@@ -4231,6 +4366,12 @@ html[data-theme="light"] {
   --scrollbar-track: #efe9dc;
   --scrollbar-thumb: #c9bfa9;
   --scrollbar-thumb-hover: #b0a588;
+
+  /* 顶部图标组：浅色圆角框 */
+  --icon-group-bg: #f1efea;
+  --icon-group-border: #e4e1d9;
+  --icon-group-sep: #d9d5cb;
+  --icon-btn-hover-bg: rgba(0, 0, 0, 0.07);
 }
 
 html[data-theme="light"] button:focus-visible { outline-color: #4a4438; }
@@ -4260,8 +4401,7 @@ html[data-theme="light"] .auto-panel-head h3,
 html[data-theme="light"] .modal h3 { text-shadow: none; }
 
 /* 按钮与交互色块保持原配色，仅去掉折角 */
-html[data-theme="light"] .topbar-toggle,
-html[data-theme="light"] .download-advanced-btn {
+html[data-theme="light"] .topbar-toggle {
   --px-inset:
     inset -2px -2px 0 rgba(120, 100, 70, 0.12),
     inset 2px 2px 0 rgba(255, 255, 255, 0.6);
