@@ -8316,14 +8316,37 @@ function resetAutoSelectPanel() {
 }
 autoReplaceBtn.addEventListener('click', () => toggleAutoPanel('replace'));
 autoSelectBtn.addEventListener('click', () => toggleAutoPanel('select'));
-// 底部收起按钮：折叠整组悬浮按钮，只保留自己
+// 底部收起按钮：折叠整组悬浮按钮，只保留自己；
+// 窄屏下同时折叠顶部工具栏与页脚：收起时先收侧边按钮再折叠上下，展开时先展开上下再展开侧边
 const autoFabsToggle = document.getElementById('auto-fabs-toggle');
-autoFabsToggle.addEventListener('click', () => {
-  const collapsed = autoFabs.classList.toggle('collapsed');
+const AUTO_FABS_COLLAPSE_DELAY = 380; // 侧边按钮收起动画总时长（含依次延迟）
+const TOOLBAR_EXPAND_DELAY = 300; // 上下展开动画时长
+let autoFabsCollapsed = false;
+let fabsSeqTimer = 0;
+function updateAutoFabsToggleUi(collapsed) {
   const label = collapsed ? '展开' : '收起';
   autoFabsToggle.dataset.tip = label;
   autoFabsToggle.setAttribute('aria-label', label);
   autoFabsToggle.setAttribute('aria-expanded', String(!collapsed));
+}
+autoFabsToggle.addEventListener('click', () => {
+  const collapsed = !autoFabsCollapsed;
+  autoFabsCollapsed = collapsed;
+  updateAutoFabsToggleUi(collapsed);
+  clearTimeout(fabsSeqTimer);
+  if (!NARROW_LAYOUT.matches) {
+    autoFabs.classList.toggle('collapsed', collapsed);
+    return;
+  }
+  if (collapsed) {
+    // 先收起侧边按钮，动画结束后再折叠顶部工具栏与页脚
+    autoFabs.classList.add('collapsed');
+    fabsSeqTimer = setTimeout(() => setToolbarCollapsed(true), AUTO_FABS_COLLAPSE_DELAY);
+  } else {
+    // 先展开顶部工具栏与页脚，动画结束后再展开侧边按钮
+    setToolbarCollapsed(false);
+    fabsSeqTimer = setTimeout(() => autoFabs.classList.remove('collapsed'), TOOLBAR_EXPAND_DELAY);
+  }
 });
 document.querySelectorAll('.auto-panel-close').forEach(btn => {
   btn.addEventListener('click', () => toggleAutoPanel(''));
@@ -8636,29 +8659,27 @@ if (visualViewport) {
   syncKeyboardInset();
 }
 
-// 窄屏折叠顶部工具栏：仅隐藏下面三行，标题行保留；页脚同步折叠
+// 窄屏折叠顶部工具栏：仅隐藏搜索行与页脚，标题行及操作按钮保留；
+// 折叠入口已合并到右下角 auto-fabs-toggle 按钮
 const topBar = document.getElementById('top-bar');
 const siteFooter = document.getElementById('site-footer');
-const topBarToggle = document.getElementById('topbar-toggle');
-if (topBarToggle) {
-  topBarToggle.addEventListener('click', () => {
-    const collapsed = topBar.classList.toggle('collapsed');
-    if (siteFooter) siteFooter.classList.toggle('collapsed', collapsed);
-    topBarToggle.setAttribute('aria-expanded', String(!collapsed));
-    topBarToggle.setAttribute('aria-label', collapsed ? '展开工具栏' : '收起工具栏');
+function setToolbarCollapsed(collapsed) {
+  if (!NARROW_LAYOUT.matches) return;
+  if (topBar.classList.contains('collapsed') === collapsed) return;
+  topBar.classList.toggle('collapsed', collapsed);
+  if (siteFooter) siteFooter.classList.toggle('collapsed', collapsed);
 
-    // 动画期间不逐帧同步尺寸（避免每帧全量样式重算导致长列表卡顿），
-    // 页脚占位高度直接切到目标值，动画结束后再统一校准一次
-    collapseAnimating = true;
-    clearTimeout(collapseSyncTimer);
-    document.documentElement.style.setProperty('--site-footer-h', (collapsed ? 0 : lastFooterH) + 'px');
-    collapseSyncTimer = setTimeout(() => {
-      collapseAnimating = false;
-      syncPanelStickyOffset();
-      syncFooterHeight();
-      updateListScrollbar();
-    }, 320);
-  });
+  // 动画期间不逐帧同步尺寸（避免每帧全量样式重算导致长列表卡顿），
+  // 页脚占位高度直接切到目标值，动画结束后再统一校准一次
+  collapseAnimating = true;
+  clearTimeout(collapseSyncTimer);
+  document.documentElement.style.setProperty('--site-footer-h', (collapsed ? 0 : lastFooterH) + 'px');
+  collapseSyncTimer = setTimeout(() => {
+    collapseAnimating = false;
+    syncPanelStickyOffset();
+    syncFooterHeight();
+    updateListScrollbar();
+  }, 320);
 }
 
 // 窄屏时把图标组移到页脚之后，使其悬浮显示在页脚上方；宽屏保留在顶栏原位
@@ -8669,12 +8690,12 @@ function placeTopLinks() {
   if (NARROW_LAYOUT.matches) {
     if (topLinksNav.parentElement !== siteFooter) siteFooter.appendChild(topLinksNav);
   } else if (topLinksNav.parentElement !== row) {
-    row.insertBefore(topLinksNav, topBarToggle || row.querySelector('.top-actions'));
+    row.insertBefore(topLinksNav, row.querySelector('.top-actions'));
   }
 }
 placeTopLinks();
 
-// 窄屏标题行宽度不足时隐藏品牌文字（仅保留 Logo），避免挤压文件/提交/下载与折叠按钮
+// 窄屏标题行宽度不足时隐藏品牌文字（仅保留 Logo），避免挤压文件/提交/下载按钮
 let brandFitFrame = 0;
 function fitTopBarBrand() {
   brandFitFrame = 0;
@@ -8685,12 +8706,12 @@ function fitTopBarBrand() {
   const row = topBar.querySelector('.top-bar-row');
   const brand = row && row.querySelector('.brand');
   const actionsInner = row && row.querySelector('.top-actions-inner');
-  if (!row || !brand || !actionsInner || !topBarToggle) return;
+  if (!row || !brand || !actionsInner) return;
   // 先按显示品牌文字测量自然宽度，放不下再隐藏
   topBar.classList.remove('brand-text-hidden');
   const rowStyle = getComputedStyle(row);
   const gap = parseFloat(rowStyle.columnGap) || parseFloat(rowStyle.gap) || 0;
-  const needed = brand.offsetWidth + actionsInner.scrollWidth + topBarToggle.offsetWidth + gap * 2;
+  const needed = brand.offsetWidth + actionsInner.scrollWidth + gap;
   if (needed > row.clientWidth + 0.5) topBar.classList.add('brand-text-hidden');
 }
 function scheduleBrandFit() {
@@ -8704,18 +8725,22 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleBr
 // 跨断点切换布局时清除折叠状态：窄屏折叠时 --site-footer-h 被置为 0，
 // 若带到宽屏会导致页脚高度被忽略（内容被页脚遮挡、右侧面板过高）
 function resetCollapseState() {
-  if (!topBar.classList.contains('collapsed') && !(siteFooter && siteFooter.classList.contains('collapsed'))) return;
+  const toolbarCollapsed = topBar.classList.contains('collapsed') || (siteFooter && siteFooter.classList.contains('collapsed'));
+  const fabsCollapsed = autoFabs.classList.contains('collapsed') || autoFabsCollapsed;
+  clearTimeout(fabsSeqTimer);
+  if (!toolbarCollapsed && !fabsCollapsed) return;
   topBar.classList.remove('collapsed');
   if (siteFooter) siteFooter.classList.remove('collapsed');
-  if (topBarToggle) {
-    topBarToggle.setAttribute('aria-expanded', 'true');
-    topBarToggle.setAttribute('aria-label', '收起工具栏');
+  autoFabs.classList.remove('collapsed');
+  autoFabsCollapsed = false;
+  if (autoFabsToggle) updateAutoFabsToggleUi(false);
+  if (toolbarCollapsed) {
+    clearTimeout(collapseSyncTimer);
+    collapseAnimating = false;
+    lastFooterH = -1; // 强制重新测量并写入页脚高度
+    syncFooterHeight();
+    syncPanelStickyOffset();
   }
-  clearTimeout(collapseSyncTimer);
-  collapseAnimating = false;
-  lastFooterH = -1; // 强制重新测量并写入页脚高度
-  syncFooterHeight();
-  syncPanelStickyOffset();
 }
 
 // 加载失败提示的「重试」按钮
