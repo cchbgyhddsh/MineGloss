@@ -2800,36 +2800,110 @@ function setupSearchHistory() {
     addSearchHistory(input.value);
     close();
   });
-  input.addEventListener('blur', () => {
-    addSearchHistory(input.value);
-    close();
-  });
-
-  // 阻止点击历史项时输入框失焦，保证点击事件正常触发
-  root.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.sh-item')) e.preventDefault();
-  });
-  root.addEventListener('click', (e) => {
-    const delBtn = e.target.closest('.sh-del');
-    if (delBtn) {
-      const item = delBtn.closest('.sh-item');
-      const q = item ? item.dataset.query || '' : '';
+  // 历史项点击统一入口：鼠标 click 与触屏 pointerup 共用
+  function applyItem(item, isDelete) {
+    if (!item) return;
+    if (isDelete) {
+      const q = item.dataset.query || '';
       if (!q) return;
       const scrollTop = list.scrollTop;
       searchHistory = searchHistory.filter(x => x !== q);
       saveSearchHistory();
       render();
+      if (document.activeElement !== input) input.focus({ preventScroll: true });
       list.scrollTop = scrollTop;
       return;
     }
-    const item = e.target.closest('.sh-item');
-    if (!item) return;
     const q = item.dataset.query || '';
     input.value = q;
     addSearchHistory(q);
     input.focus();
     applyFilters();
     close();
+  }
+
+  // 触摸历史项时的待确认点击；抬手位移超过阈值或触摸被取消则视为滚动，不触发点击
+  let touchPick = null;
+  let pendingBlurValue = null;
+  let suppressBlurUntil = 0;
+  let suppressClickUntil = 0;
+
+  function flushPendingBlur() {
+    if (pendingBlurValue === null) return;
+    const value = pendingBlurValue;
+    pendingBlurValue = null;
+    addSearchHistory(value);
+  }
+
+  input.addEventListener('blur', () => {
+    // iOS Safari 中 pointerdown 上 preventDefault 无法阻止输入框失焦：
+    // 失焦时若正按住历史项，暂不关闭列表，待抬手后按点击处理
+    if (touchPick) {
+      pendingBlurValue = input.value;
+      return;
+    }
+    // 触屏抬起后的默认失焦晚于点击处理，忽略以免把刚渲染的结果列表关闭
+    if (performance.now() < suppressBlurUntil) return;
+    addSearchHistory(input.value);
+    close();
+  });
+
+  // 阻止点击历史项时输入框失焦，保证鼠标点击事件正常触发
+  root.addEventListener('pointerdown', (e) => {
+    const item = e.target.closest('.sh-item');
+    if (!item) return;
+    e.preventDefault();
+    if (e.pointerType !== 'touch') return;
+    touchPick = {
+      item,
+      isDelete: !!e.target.closest('.sh-del'),
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY
+    };
+  });
+
+  // 触屏点击改为在抬手时直接处理：失焦关闭列表或 pointerdown 被取消默认行为后，
+  // iOS Safari 可能不再派发 click，导致点击历史项无效果
+  document.addEventListener('pointermove', (e) => {
+    if (!touchPick || e.pointerId !== touchPick.pointerId) return;
+    if (Math.abs(e.clientX - touchPick.x) > 8 || Math.abs(e.clientY - touchPick.y) > 8) {
+      touchPick = null;
+      flushPendingBlur();
+    }
+  }, { passive: true, capture: true });
+
+  document.addEventListener('pointercancel', (e) => {
+    if (!touchPick || e.pointerId !== touchPick.pointerId) return;
+    touchPick = null;
+    flushPendingBlur();
+  }, true);
+
+  document.addEventListener('pointerup', (e) => {
+    if (!touchPick || e.pointerId !== touchPick.pointerId) return;
+    const pick = touchPick;
+    touchPick = null;
+    if (Math.abs(e.clientX - pick.x) > 8 || Math.abs(e.clientY - pick.y) > 8) {
+      flushPendingBlur();
+      return;
+    }
+    // 选中历史项时不再把失焦前的半截输入记入历史
+    pendingBlurValue = null;
+    suppressBlurUntil = performance.now() + 350;
+    suppressClickUntil = performance.now() + 350;
+    applyItem(pick.item, pick.isDelete);
+  }, true);
+
+  root.addEventListener('click', (e) => {
+    if (performance.now() < suppressClickUntil) return;
+    const delBtn = e.target.closest('.sh-del');
+    if (delBtn) {
+      applyItem(delBtn.closest('.sh-item'), true);
+      return;
+    }
+    const item = e.target.closest('.sh-item');
+    if (!item) return;
+    applyItem(item, false);
   });
 }
 
@@ -6824,8 +6898,17 @@ const DOWNLOAD_RULE_LABELS = {
   disabled: '禁用'
 };
 const downloadBodyEl = document.querySelector('.download-body');
-const downloadBodyScrollbar = downloadBodyEl
-  ? createOverlayScrollbar(() => downloadBodyEl, [downloadBodyEl], [downloadBodyEl], 114, 'overlay-scrollbar--download-body')
+const downloadFormPaneEl = document.querySelector('.download-pane-form');
+const downloadBodyScrollbar = downloadFormPaneEl
+  ? createOverlayScrollbar(
+    () => downloadFormPaneEl,
+    [downloadFormPaneEl, downloadBodyEl],
+    [downloadFormPaneEl],
+    114,
+    'overlay-scrollbar--download-body',
+    () => downloadFormPaneEl,
+    () => downloadBodyEl
+  )
   : null;
 const downloadRuleListEl = document.getElementById('rule-list');
 const downloadRuleScrollbar = downloadRuleListEl
@@ -6841,101 +6924,25 @@ const downloadRuleScrollbar = downloadRuleListEl
     downloadBodyEl
   )
   : null;
-
-// 规则列表滚到边界后，把继续滚动的增量转交给下载弹窗内容区，
-// 避免浏览器滚动链锁定导致必须先停止再滑一次才能传导；
-// 传导过程按帧缓动到累计目标位置，避免滚轮增量较大时内容区直接瞬移到末端
-if (downloadRuleListEl && downloadBodyEl) {
-  let chainWheelTarget = null;
-  let chainWheelRaf = 0;
-  let chainWheelLast = downloadBodyEl.scrollTop;
-  const cancelChainWheel = () => {
-    if (chainWheelRaf) cancelAnimationFrame(chainWheelRaf);
-    chainWheelRaf = 0;
-    chainWheelTarget = null;
-  };
-  const stepChainWheel = () => {
-    chainWheelRaf = 0;
-    if (chainWheelTarget == null) return;
-    const current = downloadBodyEl.scrollTop;
-    const diff = chainWheelTarget - current;
-    if (Math.abs(diff) < 0.5) {
-      downloadBodyEl.scrollTop = chainWheelTarget;
-      chainWheelLast = downloadBodyEl.scrollTop;
-      cancelChainWheel();
-      return;
-    }
-    downloadBodyEl.scrollTop = current + diff * 0.26;
-    chainWheelLast = downloadBodyEl.scrollTop;
-    chainWheelRaf = requestAnimationFrame(stepChainWheel);
-  };
-  // 用户直接在下载内容区上滚动或操作时，放弃未完成的缓动目标
-  downloadBodyEl.addEventListener('wheel', (e) => {
-    if (!downloadRuleListEl.contains(e.target)) cancelChainWheel();
-  }, { passive: true });
-  downloadBodyEl.addEventListener('pointerdown', cancelChainWheel, true);
-
-  downloadRuleListEl.addEventListener('wheel', (e) => {
-    if (e.ctrlKey || e.defaultPrevented) return;
-    if (!e.deltaY || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    const maxScroll = downloadRuleListEl.scrollHeight - downloadRuleListEl.clientHeight;
-    const dir = e.deltaY > 0 ? 1 : -1;
-    // 规则列表本身不可滚动时（宽屏下规则较少会完整显示）也视为已到边界，直接传导给下载内容区
-    const atEdge = maxScroll <= 1 || (dir > 0
-      ? downloadRuleListEl.scrollTop >= maxScroll - 0.5
-      : downloadRuleListEl.scrollTop <= 0.5);
-    if (!atEdge) return;
-    const outerMax = downloadBodyEl.scrollHeight - downloadBodyEl.clientHeight;
-    if (outerMax <= 0) return;
-    // 缓动目标或实际位置已到边界时不再继续累积，避免越界后回弹
-    const base = chainWheelTarget == null ? downloadBodyEl.scrollTop : chainWheelTarget;
-    const currentTarget = Math.max(0, Math.min(outerMax, base));
-    const atOuterEdge = dir > 0
-      ? currentTarget >= outerMax - 0.5
-      : currentTarget <= 0.5;
-    if (atOuterEdge) return;
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? downloadBodyEl.clientHeight : 1;
-    e.preventDefault();
-    // 单次滚轮增量限制在较小步长内，避免不同浏览器/鼠标的 delta 量纲差异导致内容区一下滑到末端
-    const rawStep = e.deltaY * unit;
-    const step = Math.sign(rawStep) * Math.min(Math.abs(rawStep), 40);
-    // 实际滚动位置被外部改动（如拖动内容区滚动条）时，重新以当前位置为基准
-    if (chainWheelTarget == null && Math.abs(downloadBodyEl.scrollTop - chainWheelLast) > 2) {
-      chainWheelLast = downloadBodyEl.scrollTop;
-    }
-    chainWheelTarget = Math.max(0, Math.min(outerMax, base + step));
-    if (!chainWheelRaf) chainWheelRaf = requestAnimationFrame(stepChainWheel);
-  }, { passive: false });
-
-  let chainTouchY = null;
-  const isScrollbarTouch = (e) => e.target?.closest?.('.list-scrollbar');
-  downloadRuleListEl.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || isScrollbarTouch(e)) { chainTouchY = null; return; }
-    chainTouchY = e.touches[0].clientY;
-  }, { passive: true });
-  downloadRuleListEl.addEventListener('touchmove', (e) => {
-    if (chainTouchY == null || e.touches.length !== 1) return;
-    const y = e.touches[0].clientY;
-    const dy = chainTouchY - y;
-    chainTouchY = y;
-    if (!dy) return;
-    const maxScroll = downloadRuleListEl.scrollHeight - downloadRuleListEl.clientHeight;
-    const atEdge = maxScroll <= 1 || (dy > 0
-      ? downloadRuleListEl.scrollTop >= maxScroll - 0.5
-      : downloadRuleListEl.scrollTop <= 0.5);
-    if (!atEdge) return;
-    const outerMax = downloadBodyEl.scrollHeight - downloadBodyEl.clientHeight;
-    if (outerMax <= 0) return;
-    const outerCanScroll = dy > 0
-      ? downloadBodyEl.scrollTop < outerMax - 0.5
-      : downloadBodyEl.scrollTop > 0.5;
-    if (!outerCanScroll) return;
-    e.preventDefault();
-    downloadBodyEl.scrollTop += dy;
-  }, { passive: false });
-  const endChainTouch = () => { chainTouchY = null; };
-  downloadRuleListEl.addEventListener('touchend', endChainTouch, { passive: true });
-  downloadRuleListEl.addEventListener('touchcancel', endChainTouch, { passive: true });
+const DEFAULT_PACK_ICON = './images/Unknown_pack.png';
+// 下载弹窗关闭后保留的表单与规则状态
+const downloadModalState = {
+  edition: 'java',
+  rules: null,
+  packIconBytes: null,
+  iconPreviewUrl: '',
+  iconLoadToken: 0
+};
+let defaultPackIconBytesPromise = null;
+// 基岩版未上传图标时使用默认资源包图标，懒加载一次并复用
+function loadDefaultPackIconBytes() {
+  if (!defaultPackIconBytesPromise) {
+    defaultPackIconBytesPromise = fetch(DEFAULT_PACK_ICON)
+      .then(res => (res.ok ? res.arrayBuffer() : null))
+      .then(buf => (buf ? new Uint8Array(buf) : null))
+      .catch(() => null);
+  }
+  return defaultPackIconBytesPromise;
 }
 const downloadLangMenuEl = document.getElementById('lang-menu');
 const downloadLangScrollbar = downloadLangMenuEl
@@ -7197,20 +7204,23 @@ function openIconCropper(img) {
 // 下载前弹窗：填写 zip 文件名（必填）与描述（可选），取消返回 null
 function promptDownloadOptions() {
   const overlay = document.getElementById('download-modal');
-  const modalCard = overlay.querySelector('.download-modal');
   const nameInput = document.getElementById('zip-name-input');
   const descInput = document.getElementById('zip-desc-input');
-  const error = document.getElementById('zip-name-error');
   const confirmBtn = document.getElementById('download-confirm');
   const cancelBtn = document.getElementById('download-cancel');
-  const advancedToggle = document.getElementById('download-advanced-toggle');
-  const advancedLabel = document.getElementById('download-advanced-label');
-  const advancedSection = document.getElementById('download-advanced');
+  const formPane = document.getElementById('download-pane-form');
+  const rulesPane = document.getElementById('download-pane-rules');
+  const paneToggles = document.getElementById('download-pane-toggles');
+  const paneButtons = paneToggles ? Array.from(paneToggles.querySelectorAll('ore-tab-button')) : [];
+  const previewIconEl = document.getElementById('zip-preview-icon');
+  const previewTitleEl = document.getElementById('zip-preview-title');
+  const previewDescEl = document.getElementById('zip-preview-desc');
   const langCodeInput = document.getElementById('zip-lang-code');
   const langNameInput = document.getElementById('zip-lang-name');
   const langPicker = document.getElementById('lang-picker');
   const langTrigger = document.getElementById('lang-picker-trigger');
   const langMenu = document.getElementById('lang-menu');
+  const langRow = langPicker ? langPicker.closest('.lang-row') : null;
   const ruleList = downloadRuleListEl;
   const editionSwitch = document.getElementById('download-edition-switch');
   const iconInput = document.getElementById('zip-icon-input');
@@ -7221,12 +7231,139 @@ function promptDownloadOptions() {
   const iconInfo = document.getElementById('zip-icon-info');
   const ICON_INFO_DEFAULT = iconInfo ? iconInfo.textContent : '';
 
-  let edition = 'java';
-  let rules = downloadRuleProvider ? downloadRuleProvider() : [];
-  let packIconBytes = null;
-  let iconPreviewUrl = '';
-  let iconLoadToken = 0;
+  let edition = downloadModalState.edition === 'bedrock' ? 'bedrock' : 'java';
+  let packIconBytes = downloadModalState.packIconBytes;
+  let iconPreviewUrl = downloadModalState.iconPreviewUrl;
+  let iconLoadToken = downloadModalState.iconLoadToken;
   let ruleShakeTimer = 0;
+
+  // 每次开启都重新读取文件页面内容：已有规则保持原顺序与模式，新文件追加到最下方
+  function refreshRulesFromProvider() {
+    const freshRules = downloadRuleProvider ? downloadRuleProvider() : [];
+    const previousRules = Array.isArray(downloadModalState.rules) ? downloadModalState.rules : null;
+    if (!previousRules || !previousRules.length) return freshRules.map(rule => ({ ...rule }));
+    const freshById = new Map(freshRules.map(rule => [rule.id, rule]));
+    const merged = [];
+    for (const prev of previousRules) {
+      const fresh = freshById.get(prev.id);
+      if (!fresh) continue;
+      freshById.delete(prev.id);
+      const prevMode = DOWNLOAD_RULE_MODES.includes(prev.rule) ? prev.rule : fresh.rule;
+      merged.push({ ...fresh, rule: fresh.rule === 'disabled' ? 'disabled' : prevMode });
+    }
+    for (const fresh of freshRules) {
+      if (freshById.has(fresh.id)) merged.push({ ...fresh });
+    }
+    return merged;
+  }
+
+  let rules = refreshRulesFromProvider();
+
+  // 使用 OreUI Toggles 切换设置页与规则页
+  function setDownloadPane(index) {
+    const showRules = index === 1;
+    if (formPane) formPane.hidden = showRules;
+    if (rulesPane) rulesPane.hidden = !showRules;
+    paneButtons.forEach(btn => {
+      const active = (btn.dataset.pane === 'rules') === showRules;
+      btn.toggleAttribute('selected', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    if (showRules) setLangMenuOpen(false);
+    requestAnimationFrame(() => {
+      downloadBodyScrollbar?.schedule();
+      downloadRuleScrollbar?.schedule();
+    });
+  }
+
+  function onPaneToggleClick(e) {
+    const btn = e.target instanceof Element ? e.target.closest('ore-tab-button') : null;
+    if (!btn || !paneToggles?.contains(btn)) return;
+    setDownloadPane(btn.dataset.pane === 'rules' ? 1 : 0);
+  }
+
+  // 资源包预览：标题取文件名、描述取简介，文字按 Minecraft 格式代码解析
+  const PREVIEW_DESC_MAX_LINES = 2;
+
+  function renderPreviewDesc(rawText, isPlaceholder) {
+    if (!previewDescEl) return;
+    previewDescEl.textContent = '';
+    previewDescEl.classList.toggle('is-placeholder', !!isPlaceholder);
+    const lines = rawText.split('\n');
+    for (const line of lines) {
+      const lineEl = document.createElement('span');
+      lineEl.className = 'mcfc pack-preview-desc-line';
+      lineEl.dataset.rawText = line;
+      lineEl.textContent = line;
+      previewDescEl.appendChild(lineEl);
+    }
+    if (typeof renderAllMinecraftText === 'function') renderAllMinecraftText();
+  }
+
+  function measurePreviewDescLines() {
+    if (!previewDescEl) return 0;
+    const lineHeight = parseFloat(getComputedStyle(previewDescEl).lineHeight) || 1;
+    let total = 0;
+    previewDescEl.querySelectorAll('.pack-preview-desc-line').forEach(lineEl => {
+      total += Math.max(1, Math.round(lineEl.getBoundingClientRect().height / lineHeight));
+    });
+    return total;
+  }
+
+  // 收集可截断位置：不拆开 § 格式代码与它的后续字符
+  function collectPreviewBreakpoints(text) {
+    const points = [];
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '§' && i + 1 < text.length) {
+        i++;
+        continue;
+      }
+      points.push(i + 1);
+    }
+    return points;
+  }
+
+  function fitPreviewDesc(rawText) {
+    const points = collectPreviewBreakpoints(rawText);
+    renderPreviewDesc(rawText, false);
+    if (measurePreviewDescLines() <= PREVIEW_DESC_MAX_LINES || !points.length) return;
+    // 描述超过两行时，二分查找能放进两行且末尾带省略号的最大前缀
+    let lo = 0;
+    let hi = points.length - 1;
+    let best = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      renderPreviewDesc(rawText.slice(0, points[mid]) + '...', false);
+      if (measurePreviewDescLines() <= PREVIEW_DESC_MAX_LINES) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    renderPreviewDesc(rawText.slice(0, points[best]) + '...', false);
+  }
+
+  function renderPackPreview() {
+    if (typeof setMcfcEdition === 'function') setMcfcEdition(edition);
+    const rawName = nameInput.value.trim().replace(/\.(zip|mcpack)$/i, '');
+    const rawDesc = unescapeInputNewlines(descInput.value.trim());
+    if (previewTitleEl) {
+      const titleText = rawName || '未命名资源包';
+      previewTitleEl.classList.toggle('is-placeholder', !rawName);
+      previewTitleEl.dataset.rawText = titleText;
+      previewTitleEl.textContent = titleText;
+    }
+    if (previewDescEl) {
+      if (rawDesc) fitPreviewDesc(rawDesc);
+      else renderPreviewDesc('暂无描述', true);
+    }
+    if (typeof renderAllMinecraftText === 'function') renderAllMinecraftText();
+  }
+
+  function onPreviewInput() {
+    renderPackPreview();
+  }
 
   function shakeRuleList() {
     if (!ruleList) return;
@@ -7245,6 +7382,7 @@ function promptDownloadOptions() {
       URL.revokeObjectURL(iconPreviewUrl);
       iconPreviewUrl = '';
     }
+    if (previewIconEl) previewIconEl.src = DEFAULT_PACK_ICON;
     if (iconPreviewImg) {
       iconPreviewImg.hidden = true;
       iconPreviewImg.removeAttribute('src');
@@ -7281,6 +7419,7 @@ function promptDownloadOptions() {
         iconPreviewImg.src = iconPreviewUrl;
         iconPreviewImg.hidden = false;
       }
+      if (previewIconEl) previewIconEl.src = iconPreviewUrl;
       if (iconPlaceholder) iconPlaceholder.hidden = true;
       if (iconRemoveBtn) iconRemoveBtn.hidden = false;
       if (iconPickBtn) iconPickBtn.textContent = '重新上传';
@@ -7368,13 +7507,48 @@ function promptDownloadOptions() {
     downloadLangScrollbar?.schedule();
   }
 
+  // 内容区高度不足时，把语言下拉框限制在可用高度内并自动选择展开方向
+  function positionLangMenu() {
+    if (!langMenu || !langRow || !formPane || langMenu.hidden) return;
+    const rowRect = langRow.getBoundingClientRect();
+    const paneRect = formPane.getBoundingClientRect();
+    const gap = 4;
+    const edgePad = 6;
+    const rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const maxMenu = 15 * rootFontSize;
+    langMenu.style.maxHeight = '';
+    const natural = Math.min(maxMenu, langMenu.scrollHeight);
+    const spaceBelow = paneRect.bottom - rowRect.bottom - gap - edgePad;
+    const spaceAbove = rowRect.top - paneRect.top - gap - edgePad;
+    const openUp = natural > spaceBelow && spaceAbove > spaceBelow;
+    const available = Math.max(0, openUp ? spaceAbove : spaceBelow);
+    langMenu.classList.toggle('open-up', openUp);
+    langMenu.style.maxHeight = `${Math.min(maxMenu, available)}px`;
+    langMenu.scrollTop = 0;
+  }
+
+  function onDownloadPaneScroll() {
+    if (langPicker?.classList.contains('open')) setLangMenuOpen(false);
+  }
+
+  function onLangMenuResize() {
+    if (langPicker?.classList.contains('open')) {
+      positionLangMenu();
+      downloadLangScrollbar?.schedule();
+    }
+  }
+
   function setLangMenuOpen(open) {
     if (!langPicker || !langTrigger || !langMenu) return;
     if (open) {
       renderLanguageOptions();
       if (!downloadLanguages.length) {
         fetchLanguages().then(() => {
-          if (langMenu && !langMenu.hidden) renderLanguageOptions();
+          if (langMenu && !langMenu.hidden) {
+            renderLanguageOptions();
+            positionLangMenu();
+            downloadLangScrollbar?.schedule();
+          }
         });
       }
     }
@@ -7383,8 +7557,14 @@ function promptDownloadOptions() {
     langMenu.hidden = !open;
     document.body.classList.toggle('lang-menu-open', open);
     if (open) {
-      requestAnimationFrame(() => downloadLangScrollbar?.schedule());
+      positionLangMenu();
+      requestAnimationFrame(() => {
+        positionLangMenu();
+        downloadLangScrollbar?.schedule();
+      });
     } else {
+      langMenu.classList.remove('open-up');
+      langMenu.style.maxHeight = '';
       downloadLangScrollbar?.schedule();
       downloadRuleScrollbar?.schedule();
     }
@@ -7462,25 +7642,6 @@ function promptDownloadOptions() {
     downloadRuleScrollbar?.schedule();
   }
 
-  function setAdvanced(open) {
-    if (advancedToggle) advancedToggle.setAttribute('aria-expanded', String(open));
-    if (advancedLabel) advancedLabel.textContent = open ? '折叠选项' : '高级选项';
-    if (advancedSection) advancedSection.hidden = !open;
-    modalCard?.classList.toggle('is-advanced', open);
-    if (!open) setLangMenuOpen(false);
-    if (open) renderRules();
-    // 展开与折叠后都重新计算：折叠时隐藏规则滚动条，避免残留滑块把下载内容区撑出滚动条
-    requestAnimationFrame(() => {
-      downloadBodyScrollbar?.schedule();
-      downloadRuleScrollbar?.schedule();
-    });
-  }
-
-  function onAdvancedToggle() {
-    const expanded = advancedToggle?.getAttribute('aria-expanded') === 'true';
-    setAdvanced(!expanded);
-  }
-
   function onEditionClick(e) {
     if (!editionSwitch) return;
     let next = edition;
@@ -7491,7 +7652,10 @@ function promptDownloadOptions() {
       const pos = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / rect.width));
       next = pos < 0.5 ? 'java' : 'bedrock';
     }
-    if (next !== edition) setEdition(next);
+    if (next !== edition) {
+      setEdition(next);
+      renderPackPreview();
+    }
   }
 
   function onRuleListClick(e) {
@@ -7539,17 +7703,20 @@ function promptDownloadOptions() {
     item.classList.toggle('is-disabled', next === 'disabled');
   }
 
-  nameInput.value = '';
-  descInput.value = '';
-  error.hidden = true;
-  resetIconState();
-  setEdition('java');
-  setAdvanced(false);
   ruleList?.classList.remove('denied');
   clearTimeout(ruleShakeTimer);
   renderRules();
   if (langPicker) dropdownClosers.set(langPicker, () => setLangMenuOpen(false));
   overlay.hidden = false;
+  // 每次打开都回到设置页
+  setDownloadPane(0);
+  renderPackPreview();
+  // 像素字体加载完成后重新测量描述是否超过两行
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (!overlay.hidden) renderPackPreview();
+    });
+  }
   downloadBodyScrollbar?.schedule();
   downloadRuleScrollbar?.schedule();
   nameInput.focus();
@@ -7567,7 +7734,11 @@ function promptDownloadOptions() {
       overlay.removeEventListener('click', onOverlay);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('keydown', onLangKeyCapture, true);
-      advancedToggle?.removeEventListener('click', onAdvancedToggle);
+      paneToggles?.removeEventListener('click', onPaneToggleClick);
+      nameInput.removeEventListener('input', onPreviewInput);
+      descInput.removeEventListener('input', onPreviewInput);
+      formPane?.removeEventListener('scroll', onDownloadPaneScroll);
+      window.removeEventListener('resize', onLangMenuResize);
       editionSwitch?.removeEventListener('click', onEditionClick);
       ruleList?.removeEventListener('click', onRuleListClick);
       langTrigger?.removeEventListener('click', onLangTriggerClick);
@@ -7577,8 +7748,14 @@ function promptDownloadOptions() {
       iconRemoveBtn?.removeEventListener('click', onIconRemoveClick);
       iconInput?.removeEventListener('change', onIconInputChange);
       if (langPicker) dropdownClosers.delete(langPicker);
-      resetIconState();
       setLangMenuOpen(false);
+      // 取消尚未完成的图标读取，但保留已填写的内容供下次打开继续使用
+      iconLoadToken++;
+      downloadModalState.edition = edition;
+      downloadModalState.rules = rules;
+      downloadModalState.packIconBytes = packIconBytes;
+      downloadModalState.iconPreviewUrl = iconPreviewUrl;
+      downloadModalState.iconLoadToken = iconLoadToken;
       document.body.classList.remove('lang-menu-open');
       hideTip();
     }
@@ -7586,8 +7763,8 @@ function promptDownloadOptions() {
       // 去掉用户可能输入的扩展名，统一由程序补全
       const name = nameInput.value.trim().replace(/\.(zip|mcpack)$/i, '');
       if (!name) {
-        error.textContent = '文件名不能为空';
-        error.hidden = false;
+        showToast('文件名不能为空', 'error');
+        setDownloadPane(0);
         nameInput.focus();
         return;
       }
@@ -7595,16 +7772,14 @@ function promptDownloadOptions() {
       const languageCode = langCodeInput ? langCodeInput.value.trim() : DOWNLOAD_LANGUAGE_DEFAULT.code;
       const languageName = langNameInput ? langNameInput.value.trim() : '';
       if (!languageCode) {
-        error.textContent = '语言代码不能为空';
-        error.hidden = false;
-        setAdvanced(true);
+        showToast('语言代码不能为空', 'error');
+        setDownloadPane(0);
         langCodeInput?.focus();
         return;
       }
       if (!languageName) {
-        error.textContent = '语言名称不能为空';
-        error.hidden = false;
-        setAdvanced(true);
+        showToast('语言名称不能为空', 'error');
+        setDownloadPane(0);
         langNameInput?.focus();
         return;
       }
@@ -7638,7 +7813,11 @@ function promptDownloadOptions() {
     overlay.addEventListener('click', onOverlay);
     document.addEventListener('keydown', onKey);
     document.addEventListener('keydown', onLangKeyCapture, true);
-    advancedToggle?.addEventListener('click', onAdvancedToggle);
+    paneToggles?.addEventListener('click', onPaneToggleClick);
+    nameInput.addEventListener('input', onPreviewInput);
+    descInput.addEventListener('input', onPreviewInput);
+    formPane?.addEventListener('scroll', onDownloadPaneScroll, { passive: true });
+    window.addEventListener('resize', onLangMenuResize);
     editionSwitch?.addEventListener('click', onEditionClick);
     ruleList?.addEventListener('click', onRuleListClick);
     langTrigger?.addEventListener('click', onLangTriggerClick);
@@ -7752,9 +7931,14 @@ document.getElementById('download-btn').addEventListener('click', async () => {
   try {
     const zip = new JSZip();
     packing?.status('正在生成译名内容…');
-    if (options.iconPng) {
+    let iconBytes = options.iconPng;
+    if (!iconBytes && options.edition === 'bedrock') {
+      packing?.status('正在准备默认资源包图标…');
+      iconBytes = await loadDefaultPackIconBytes();
+    }
+    if (iconBytes) {
       const iconName = options.edition === 'bedrock' ? 'pack_icon.png' : 'pack.png';
-      zip.file(iconName, options.iconPng, { binary: true });
+      zip.file(iconName, iconBytes, { binary: true });
     }
     const languageCode = options.languageCode || DOWNLOAD_LANGUAGE_DEFAULT.code;
     if (options.edition === 'bedrock') {
@@ -7872,7 +8056,8 @@ const autoSelectStatus = document.getElementById('auto-select-status');
 const themeBtn = document.getElementById('theme-btn');
 const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 const THEME_MODES = ['system', 'light', 'dark'];
-const THEME_LABELS = { system: '跟随系统', light: '日间模式', dark: '夜间模式' };
+const THEME_LABELS = { system: '自动', light: '亮色', dark: '暗色' };
+const themeLabelEl = themeBtn.querySelector('.top-icon-label');
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 let themeMode = document.documentElement.dataset.themeMode || 'dark';
 
@@ -7884,7 +8069,7 @@ function applyTheme(mode, persist) {
   if (themeColorMeta) themeColorMeta.setAttribute('content', dark ? '#121212' : '#f4efe6');
   themeBtn.dataset.mode = themeMode;
   const label = `${THEME_LABELS[themeMode]}`;
-  themeBtn.dataset.tip = label;
+  if (themeLabelEl) themeLabelEl.textContent = label;
   themeBtn.setAttribute('aria-label', label);
   if (persist) {
     try { localStorage.setItem('minegloss_theme', themeMode); } catch {}
@@ -7907,7 +8092,8 @@ applyTheme(themeMode, false);
 
 // ---------- 字体切换：像素字体 / 系统默认字体 ----------
 const fontBtn = document.getElementById('font-btn');
-const FONT_LABELS = { pixel: '像素字体', system: '默认字体' };
+const FONT_LABELS = { pixel: '像素', system: '清晰' };
+const fontLabelEl = fontBtn.querySelector('.top-icon-label');
 let fontMode = document.documentElement.dataset.font === 'system' ? 'system' : 'pixel';
 
 // 字体变化会改变条目高度：先记录当前锚点，再清空测量缓存并按锚点重建当前视口
@@ -7930,7 +8116,7 @@ function applyFont(mode, persist, relayout) {
   else delete document.documentElement.dataset.font;
   fontBtn.dataset.mode = fontMode;
   const label = `${FONT_LABELS[fontMode]}`;
-  fontBtn.dataset.tip = label;
+  if (fontLabelEl) fontLabelEl.textContent = label;
   fontBtn.setAttribute('aria-label', label);
   if (persist) {
     try { localStorage.setItem('minegloss_font', fontMode); } catch {}
