@@ -142,6 +142,9 @@
   --icon-group-border: rgba(255, 255, 255, 0.12);
   --icon-group-sep: rgba(255, 255, 255, 0.18);
   --icon-btn-hover-bg: rgba(255, 255, 255, 0.12);
+  /* 窄屏悬浮图标组的毛玻璃底色，与右下角悬浮按钮保持一致 */
+  --icon-group-float-bg: rgba(32, 32, 32, 0.72);
+  --icon-group-float-border: rgba(255, 255, 255, 0.22);
 
   /* 像素字体栈单独抽出：品牌标题不受字体切换影响 */
   --font-pixel: "PoxiaoPixel", "Zpix", "SimSun-ExtB", "Microsoft YaHei", monospace;
@@ -451,7 +454,7 @@ body::before {
     0 1px 0 rgba(0, 0, 0, 0.7);
 }
 
-/* 顶部图标组：主题 / 字体 / GitHub / Bilibili 共用浅色圆角框 */
+/* 顶部图标组：主题 / 字体 / GitHub / Bilibili 共用浅色圆角框；宽屏位于顶栏，窄屏悬浮在页脚上方 */
 .top-links {
   display: flex;
   align-items: center;
@@ -560,9 +563,12 @@ html[data-theme="dark"] .top-link--github:active { color: #ffffff; }
 .topbar-toggle svg {
   width: 16px;
   height: 16px;
-  transition: transform 0.15s ease;
 }
-#top-bar.collapsed .topbar-toggle svg { transform: rotate(180deg); }
+/* 展开状态显示向上箭头，收起后切换为列表搜索图标 */
+.topbar-toggle .icon-arrow { display: block; }
+.topbar-toggle .icon-list-search { display: none; }
+#top-bar.collapsed .topbar-toggle .icon-arrow { display: none; }
+#top-bar.collapsed .topbar-toggle .icon-list-search { display: block; }
 
 /* 已选改动标题行：左侧标题，右侧共计条数 */
 .changes-head {
@@ -3802,12 +3808,15 @@ html.code-fullscreen-open {
   html {
     overflow-y: hidden;
     scrollbar-gutter: auto;
+    /* 窄屏整体缩小页面字号（rem 基准同步缩小） */
+    font-size: 14px;
   }
 
   /* 窄屏固定视口高度，由列表区与已选改动各自内部滚动 */
   body {
     height: 100vh;
     height: 100dvh;
+    font-size: 1rem;
     /* 去掉两侧留白，让左右滑动区域铺满屏幕；间距转移到内容上
        软键盘弹出时页脚已压到键盘下方，同步收掉预留高度，避免键盘上方留白 */
     padding: 0 0 max(0px, calc(var(--site-footer-h, 0px) - var(--keyboard-inset, 0px)));
@@ -3824,46 +3833,83 @@ html.code-fullscreen-open {
   .brand-logo { width: 30px; height: 30px; }
   .brand-name { font-size: 1.12rem; letter-spacing: 0.5px; }
   .brand-sub { margin-top: 0.08rem; font-size: 0.82rem; letter-spacing: 2px; }
-  /* 顶部改为 4 行：标题、提交/下载、搜索框、两个选择框 */
+  /* 顶部改为 3 行：标题 + 文件/提交/下载 + 折叠按钮、搜索框、两个选择框；
+     图标组在中窄屏悬浮在页脚上方。标题行不换行，宽度不足时由脚本隐藏品牌文字 */
   .top-bar-row {
     align-items: center;
-    flex-wrap: wrap;
-    gap: 0.45rem;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 0.35rem;
     transition: row-gap 0.28s ease;
   }
+  /* 标题行宽度不足时隐藏品牌文字，仅保留 Logo */
+  #top-bar.brand-text-hidden .brand-text { display: none; }
+  /* 展开 / 收起工具栏按钮：放在 Logo 左侧，去掉边框与底色，尺寸与 Logo 接近，颜色与图标文字标签一致 */
   .topbar-toggle {
     display: inline-flex;
-    width: 28px;
-    height: 28px;
+    order: -1;
+    width: 30px;
+    height: 30px;
     margin-left: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-dim);
   }
-  .topbar-toggle svg { width: 14px; height: 14px; }
-  .top-links { gap: 0.1rem; padding: 0.15rem 0.2rem; border-radius: 8px; }
-  .top-link { width: 24px; height: 24px; }
+  .topbar-toggle svg { width: 24px; height: 24px; }
+  /* 窄屏：图标组挂载在页脚内，绝对定位于页脚上方并水平居中，
+     位移完全由页脚高度动画驱动，不再叠加自身位移动画，避免与页脚动画不同步 */
+  .top-links {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 0.45rem);
+    transform: translateX(-50%);
+    z-index: 1;
+    gap: 0.08rem;
+    margin-left: 0;
+    padding: 0.15rem;
+    border-radius: 8px;
+    /* 悬浮底色与右下角悬浮按钮保持同样的半透明毛玻璃质感 */
+    background: var(--icon-group-float-bg);
+    border-color: var(--icon-group-float-border);
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
+    backdrop-filter: blur(12px) saturate(130%);
+    transition:
+      opacity 0.28s ease,
+      visibility 0s linear 0s;
+  }
+  .top-link { width: 23px; height: 23px; }
   .top-link svg,
   .top-icon-btn svg { width: 18px; height: 18px; }
   .top-icon-btn {
     height: 24px;
-    padding: 0 0.22rem 0 0.15rem;
-    gap: 0.15rem;
+    padding: 0 0.18rem 0 0.12rem;
+    gap: 0.12rem;
   }
-  .top-icon-label { font-size: 0.66rem; }
+  .top-icon-label { font-size: 0.64rem; }
   #font-btn .icon-pixel { transform: scale(0.72); }
   .top-link--bilibili svg { width: 19px; height: 19px; }
-  .top-links-sep { margin: 0 0.1rem; }
+  .top-links-sep { margin: 0 0.08rem; }
 
+  /* 文件 / 提交 / 下载与折叠按钮同处标题行并整体右对齐，按钮在折叠按钮左侧 */
   .top-actions {
-    flex: 0 0 100%;
-    order: 3;
+    order: 2;
+    flex: none;
+    min-width: 0;
+    margin-left: auto;
     display: grid;
-    grid-template-rows: 1fr;
+    grid-template-columns: 1fr;
+    justify-items: end;
     opacity: 1;
-    transition: grid-template-rows 0.28s ease, opacity 0.22s ease;
+    transition: grid-template-columns 0.28s ease, opacity 0.22s ease;
   }
   .top-actions-inner {
-    gap: 0.4rem;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 0.35rem;
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
   }
 
   .toolbar {
@@ -3914,8 +3960,7 @@ html.code-fullscreen-open {
     right: 0;
   }
 
-  /* 折叠动画：顶栏下面三行与页脚一起平滑收起 */
-  #top-bar.collapsed .top-actions,
+  /* 折叠动画：搜索行与页脚一起平滑收起，标题行的文件/提交/下载按钮保持显示 */
   #top-bar.collapsed .toolbar {
     grid-template-rows: 0fr;
     opacity: 0;
@@ -3938,6 +3983,15 @@ html.code-fullscreen-open {
     padding-top: 0;
     padding-bottom: 0;
     border-top-color: transparent;
+  }
+  /* 页脚收起时，悬浮图标组贴合页脚同步下移并渐隐隐藏 */
+  #site-footer.collapsed .top-links {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 0.28s ease,
+      visibility 0s linear 0.28s;
   }
 
   /* 窄屏下版权提示分两行显示，隐藏分隔符 */
@@ -4073,6 +4127,15 @@ html.code-fullscreen-open {
   .auto-tools {
     right: 0.9rem;
     bottom: calc(var(--site-footer-h, 0px) + 0.75rem);
+  }
+  /* 右下角按钮随图标同步缩小（图标尺寸参考搜索框设置齿轮图标） */
+  .auto-fab {
+    width: 28px;
+    height: 28px;
+  }
+  .auto-fab svg {
+    width: 14px;
+    height: 14px;
   }
   .auto-panel { width: min(280px, calc(100vw - 1.8rem)); }
   /* 译名列表 / 已选改动切换按钮仅窄屏显示 */
@@ -4372,6 +4435,8 @@ html[data-theme="light"] {
   --icon-group-border: #e4e1d9;
   --icon-group-sep: #d9d5cb;
   --icon-btn-hover-bg: rgba(0, 0, 0, 0.07);
+  --icon-group-float-bg: rgba(247, 243, 235, 0.72);
+  --icon-group-float-border: rgba(160, 150, 128, 0.5);
 }
 
 html[data-theme="light"] button:focus-visible { outline-color: #4a4438; }

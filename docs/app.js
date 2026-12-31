@@ -2489,6 +2489,8 @@ function restoreAfterLayoutModeChange() {
   scrollJumpToken++; // 终止仍在进行的定位流程
   jumpInProgress = false;
   resetCollapseState(); // 折叠状态只在窄屏有效，换到宽屏需清掉，否则页脚高度会被忽略
+  placeTopLinks(); // 图标组在窄屏悬浮于页脚上方，宽屏回到顶栏原位
+  scheduleBrandFit(); // 按新宽度重新判断是否隐藏品牌文字
   resetBackTopState(); // 布局切换后旧的滚动位置失效
   updatePanelSwitchState();
   const anchorId = lastAnchorId;
@@ -8658,6 +8660,46 @@ if (topBarToggle) {
     }, 320);
   });
 }
+
+// 窄屏时把图标组移到页脚之后，使其悬浮显示在页脚上方；宽屏保留在顶栏原位
+const topLinksNav = document.querySelector('.top-links');
+function placeTopLinks() {
+  const row = topBar.querySelector('.top-bar-row');
+  if (!topLinksNav || !row || !siteFooter) return;
+  if (NARROW_LAYOUT.matches) {
+    if (topLinksNav.parentElement !== siteFooter) siteFooter.appendChild(topLinksNav);
+  } else if (topLinksNav.parentElement !== row) {
+    row.insertBefore(topLinksNav, topBarToggle || row.querySelector('.top-actions'));
+  }
+}
+placeTopLinks();
+
+// 窄屏标题行宽度不足时隐藏品牌文字（仅保留 Logo），避免挤压文件/提交/下载与折叠按钮
+let brandFitFrame = 0;
+function fitTopBarBrand() {
+  brandFitFrame = 0;
+  if (!NARROW_LAYOUT.matches) {
+    topBar.classList.remove('brand-text-hidden');
+    return;
+  }
+  const row = topBar.querySelector('.top-bar-row');
+  const brand = row && row.querySelector('.brand');
+  const actionsInner = row && row.querySelector('.top-actions-inner');
+  if (!row || !brand || !actionsInner || !topBarToggle) return;
+  // 先按显示品牌文字测量自然宽度，放不下再隐藏
+  topBar.classList.remove('brand-text-hidden');
+  const rowStyle = getComputedStyle(row);
+  const gap = parseFloat(rowStyle.columnGap) || parseFloat(rowStyle.gap) || 0;
+  const needed = brand.offsetWidth + actionsInner.scrollWidth + topBarToggle.offsetWidth + gap * 2;
+  if (needed > row.clientWidth + 0.5) topBar.classList.add('brand-text-hidden');
+}
+function scheduleBrandFit() {
+  if (brandFitFrame) return;
+  brandFitFrame = requestAnimationFrame(fitTopBarBrand);
+}
+scheduleBrandFit();
+window.addEventListener('resize', scheduleBrandFit);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleBrandFit);
 
 // 跨断点切换布局时清除折叠状态：窄屏折叠时 --site-footer-h 被置为 0，
 // 若带到宽屏会导致页脚高度被忽略（内容被页脚遮挡、右侧面板过高）
